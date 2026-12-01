@@ -484,7 +484,7 @@ Implementation status: fixture contracts, representative live sessions, and desk
    preserve sign conventions, and never silently switch a numbered lap.
    Derived distance is identified in internal quality metadata.
 4. **Replay/position:** When both laps have adequate X/Y data, the mini-map,
-   follow-cars behavior, live values, play/pause, and Replay Focus work without
+   follow-cars behavior, live values, and play/pause work without
    Python requests on animation frames. When location is missing, speed
    telemetry remains usable and position-dependent views explain why they
    cannot render.

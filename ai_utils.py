@@ -42,7 +42,10 @@ def build_ai_prompt(session_context, question, history=None):
         "it. Call a phase cornering or braking-related only when telemetry supports "
         "it (for example, braking samples and a speed reduction relative to "
         "adjacent windows); otherwise describe it "
-        "as a lap-progress window. Do not invent corner numbers, track locations, "
+        "as a lap-progress window. When a window includes a supplied official "
+        "turn mapping, refer to those numbered turns instead of quoting a lap "
+        "percentage. Only use corner numbers explicitly mapped from the supplied "
+        "circuit data. Do not invent corner numbers, track locations, "
         "or causal explanations from approximate integrated distance. Mention "
         "sampling limits and qualify small or ambiguous differences.\n\n"
         "Keep lap performance separate from race outcome: a fastest lap does not "
@@ -259,13 +262,13 @@ def _trace_summary(trace, driver, lap_number):
     return ", ".join(parts)
 
 
-def _get_trace_comparison_windows(driver1, driver2, tel1, tel2, window_count=20):
+def _get_trace_comparison_windows(driver1, driver2, tel1, tel2, window_count=20, circuit_corners=None):
     """Summarize time-gap changes and telemetry by normalized lap-progress window."""
     def _prepare(trace):
         required = {"Distance", "Time", "Speed"}
         if trace is None or trace.empty or not required.issubset(trace.columns):
             return None
-        frame = trace.loc[:, [column for column in ("Distance", "Time", "Speed", "Brake", "Throttle") if column in trace]].copy()
+        frame = trace.loc[:, [column for column in ("Distance", "Time", "Speed", "Brake", "Throttle", "X", "Y") if column in trace]].copy()
         frame["Distance"] = pd.to_numeric(frame["Distance"], errors="coerce")
         frame["TimeSeconds"] = pd.to_timedelta(frame["Time"], errors="coerce").dt.total_seconds()
         frame["Speed"] = pd.to_numeric(frame["Speed"], errors="coerce")
@@ -291,6 +294,27 @@ def _get_trace_comparison_windows(driver1, driver2, tel1, tel2, window_count=20)
         return "\n".join(lines + ["Insufficient aligned speed/time samples to calculate progress-window time gains."])
 
     boundaries = np.linspace(0.0, 1.0, window_count + 1)
+    corner_progress = []
+    if circuit_corners is not None and {"X", "Y"}.issubset(first.columns):
+        try:
+            from graphs_trackmap import _validated_circuit_corners
+            aligned_corners = _validated_circuit_corners(circuit_corners, first)
+        except Exception:
+            aligned_corners = []
+        if aligned_corners:
+            xy = first[["X", "Y"]].apply(pd.to_numeric, errors="coerce").to_numpy(dtype=float)
+            distance = first["Distance"].to_numpy(dtype=float)
+            valid = np.isfinite(xy).all(axis=1) & np.isfinite(distance)
+            xy, distance = xy[valid], distance[valid]
+            if len(xy) >= 2 and distance[-1] > distance[0]:
+                track_span = max(float(np.ptp(xy[:, 0])), float(np.ptp(xy[:, 1])), 1.0)
+                for corner in aligned_corners:
+                    gaps = np.hypot(xy[:, 0] - float(corner["x"]), xy[:, 1] - float(corner["y"]))
+                    nearest = int(np.argmin(gaps))
+                    if gaps[nearest] <= track_span * 0.025:
+                        progress = (distance[nearest] - float(distance[0])) / float(distance[-1] - distance[0])
+                        corner_progress.append((float(progress), int(corner["number"])))
+                corner_progress.sort()
     gap_at_boundary = []
     for progress in boundaries:
         time1 = np.interp(progress, first["Progress"], first["TimeSeconds"])
@@ -301,8 +325,23 @@ def _get_trace_comparison_windows(driver1, driver2, tel1, tel2, window_count=20)
         gap_change = gap_at_boundary[index + 1] - gap_at_boundary[index]
         start_distance = float(np.interp(start, first["Progress"], first["Distance"] - first["Distance"].iloc[0]))
         end_distance = float(np.interp(end, first["Progress"], first["Distance"] - first["Distance"].iloc[0]))
+        turns_in_window = [number for progress, number in corner_progress if start <= progress < end]
+        if turns_in_window:
+            window_label = f"Turns {min(turns_in_window)}–{max(turns_in_window)}"
+        elif corner_progress:
+            midpoint = (start + end) / 2
+            previous = [(progress, number) for progress, number in corner_progress if progress < midpoint]
+            following = [(progress, number) for progress, number in corner_progress if progress > midpoint]
+            if previous and following:
+                window_label = f"between Turns {previous[-1][1]} and {following[0][1]}"
+            elif following:
+                window_label = f"approaching Turn {following[0][1]}"
+            else:
+                window_label = f"after Turn {previous[-1][1]}"
+        else:
+            window_label = f"{start:.0%}–{end:.0%} lap progress"
         parts = [
-            f"{start:.0%}–{end:.0%} lap progress (reference-derived distance about {start_distance:.0f}–{end_distance:.0f} m):",
+            f"{window_label} (reference-derived distance about {start_distance:.0f}–{end_distance:.0f} m):",
             f"{driver1} {'gained' if gap_change < 0 else 'lost'} {_fmt_seconds(abs(gap_change))} vs {driver2}",
         ]
         for driver, frame in ((driver1, first), (driver2, second)):
@@ -330,7 +369,7 @@ def _get_trace_comparison_windows(driver1, driver2, tel1, tel2, window_count=20)
     return "\n".join(lines)
 
 
-def _get_dashboard_telemetry_context(driver1, driver2, lap1, lap2, tel1=None, tel2=None, lap_label="selected laps"):
+def _get_dashboard_telemetry_context(driver1, driver2, lap1, lap2, tel1=None, tel2=None, lap_label="selected laps", circuit_corners=None):
     lines = ["=== SELECTED LAP AND TELEMETRY CONTEXT ===", f"Selected dashboard laps: {lap_label}."]
     lines.append(_lap_summary(lap1, driver1))
     lines.append(_lap_summary(lap2, driver2))
@@ -340,7 +379,7 @@ def _get_dashboard_telemetry_context(driver1, driver2, lap1, lap2, tel1=None, te
         return "\n".join(lines)
     lines.append(_trace_summary(tel1, driver1, lap1.get("lap_number")))
     lines.append(_trace_summary(tel2, driver2, lap2.get("lap_number")))
-    lines.append(_get_trace_comparison_windows(driver1, driver2, tel1, tel2))
+    lines.append(_get_trace_comparison_windows(driver1, driver2, tel1, tel2, circuit_corners=circuit_corners))
     quality1 = tel1.attrs.get("quality", {})
     quality2 = tel2.attrs.get("quality", {})
     if quality1.get("has_position") and quality2.get("has_position"):
@@ -387,6 +426,7 @@ def _gather_session_context(session, session_type, driver1, driver2, selected_la
                 driver1, driver2, selected_lap_context.get("lap1"), selected_lap_context.get("lap2"),
                 selected_lap_context.get("tel1"), selected_lap_context.get("tel2"),
                 selected_lap_context.get("label", "selected laps"),
+                getattr(session, "circuit_corners", None),
             ))
     else:
         lines.append("Lap timing is unavailable; do not infer lap or sector performance.")

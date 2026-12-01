@@ -1185,28 +1185,6 @@ div[class*="tab-container"] {
     gap: 0.35rem;
 }
 
-.replay-focus-active .sidebar-col {
-    display: none !important;
-}
-
-.replay-focus-active .content-col {
-    flex: 0 0 100% !important;
-    max-width: 100% !important;
-}
-
-.replay-focus-active #main-title,
-.replay-focus-active .dashboard-action-row {
-    display: none !important;
-}
-
-.replay-focus-active #speed-graph {
-    height: 76vh !important;
-}
-
-.replay-focus-active .telemetry-sidecar {
-    background: #101010 !important;
-}
-
 .btn:focus-visible,
 .Select-control:focus-within,
 input:focus-visible,
@@ -1572,14 +1550,6 @@ div[class*="tab-container"] {
 }
 
 @media (max-width: 768px) {
-    .replay-focus-active .content-col {
-        padding-bottom: 0.5rem !important;
-    }
-
-    .replay-focus-active #speed-graph {
-        height: 62vh !important;
-    }
-
     .mobile-companion {
         display: grid !important;
         grid-template-columns: minmax(0, 1fr) auto !important;
@@ -1747,8 +1717,7 @@ div[class*="tab-container"] {
         }
     }
 
-    .telemetry-controls-panel .row:first-child,
-    #replay-focus-btn {
+    .telemetry-controls-panel .row:first-child {
         display: none !important;
     }
 

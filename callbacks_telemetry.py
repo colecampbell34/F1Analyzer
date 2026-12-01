@@ -126,16 +126,14 @@ def register_telemetry_callbacks(app):
 
             def _smooth_replay_positions(tel):
                 # OpenF1 position samples can snap between adjacent GPS cells.
-                # A short median filter removes isolated jumps before the
-                # browser interpolates the marker between samples.
+                # Keep the filter below one second so the marker stays close
+                # to the sampled time while dropping isolated cell jumps.
                 replay_tel = tel.copy(deep=True)
                 for column in ('X', 'Y'):
                     replay_tel[column] = (
                         pd.to_numeric(replay_tel[column], errors='coerce')
-                        .rolling(window=7, center=True, min_periods=1)
+                        .rolling(window=3, center=True, min_periods=1)
                         .median()
-                        .rolling(window=5, center=True, min_periods=1)
-                        .mean()
                     )
                 return replay_tel
 
@@ -161,7 +159,9 @@ def register_telemetry_callbacks(app):
             d2_data = _sample_for_playback(replay_tel2)
             track_x = replay_tel1['X'].to_numpy(dtype=float)[::max(1, len(replay_tel1) // 1400)]
             track_y = replay_tel1['Y'].to_numpy(dtype=float)[::max(1, len(replay_tel1) // 1400)]
-            # Positive delta means Driver 1 is ahead of Driver 2 at that point.
+            track_progress = replay_tel1['Distance'].to_numpy(dtype=float)[::max(1, len(replay_tel1) // 1400)]
+            # Delta is Driver 1 elapsed time minus Driver 2 elapsed time:
+            # negative means Driver 1 is ahead, matching a conventional gap.
             delta_time, ref_tel, _ = _compute_lap_delta(
                 lap2,
                 lap1,
@@ -169,11 +169,11 @@ def register_telemetry_callbacks(app):
                 compare_tel=tel1,
             )
             delta_dist = ref_tel['Distance'].to_numpy(dtype=float)
-            delta_vals = -pd.Series(delta_time).astype(float).to_numpy()
+            delta_vals = pd.Series(delta_time).astype(float).to_numpy()
             delta_progress, delta_values = _delta_progress_values(delta_dist, delta_vals)
 
             store = {
-                'track': {'x': track_x.tolist(), 'y': track_y.tolist()},
+                'track': {'x': track_x.tolist(), 'y': track_y.tolist(), 'progress': track_progress.tolist()},
                 'd1': {**d1_data, 'name': d1, 'color': c1, 'lap_s': float(lap1['lap_duration']), 'dist_max': float(lap1_dist_max)},
                 'd2': {**d2_data, 'name': d2, 'color': c2, 'lap_s': float(lap2['lap_duration']), 'dist_max': float(lap2_dist_max)},
                 'delta': {

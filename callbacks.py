@@ -68,14 +68,13 @@ def _register_core_callbacks(app):
 
     @app.callback(
         Output('app-root', 'className'),
-        [Input('replay-focus-store', 'data'),
-         Input('dashboard-params-store', 'data'),
+        [Input('dashboard-params-store', 'data'),
          Input('year-dropdown', 'value'), Input('race-dropdown', 'value'),
          Input('session-dropdown', 'value'), Input('driver1-dropdown', 'value'),
          Input('driver2-dropdown', 'value'), Input('mobile-setup-open-store', 'data'),
          Input('sidebar-collapsed-store', 'data')]
     )
-    def update_app_root_class(replay_focus, params, year, race, session_type, driver1, driver2, mobile_setup_open, sidebar_collapsed):
+    def update_app_root_class(params, year, race, session_type, driver1, driver2, mobile_setup_open, sidebar_collapsed):
         classes = ['app-root']
         if mobile_setup_open:
             classes.append('mobile-setup-open')
@@ -90,8 +89,6 @@ def _register_core_callbacks(app):
                 params, year, race, session_type, driver1, driver2
             )
             classes.append('mobile-flow-loaded' if loaded_matches_selection else 'mobile-flow-ready mobile-flow-dirty')
-        if replay_focus:
-            classes.append('replay-focus-active')
         if sidebar_collapsed:
             classes.append('sidebar-collapsed')
         return ' '.join(classes)
@@ -153,23 +150,6 @@ def _register_core_callbacks(app):
     )
     def render_mobile_setup_toggle(is_open):
         return 'Close' if is_open else 'Edit'
-
-    @app.callback(
-        [Output('replay-focus-store', 'data'),
-         Output('replay-focus-btn', 'children'),
-         Output('replay-focus-btn', 'outline')],
-        [Input('replay-focus-btn', 'n_clicks'), Input('main-tabs', 'value')],
-        State('replay-focus-store', 'data'),
-        prevent_initial_call=True
-    )
-    def toggle_replay_focus(n_clicks, active_tab, current):
-        trigger_id = dash.ctx.triggered_id
-        if trigger_id == 'main-tabs' and active_tab != 'tab-telemetry':
-            return False, 'Replay Focus', True
-        if trigger_id != 'replay-focus-btn':
-            raise PreventUpdate
-        next_value = not bool(current)
-        return next_value, ('Exit Focus' if next_value else 'Replay Focus'), (not next_value)
 
     @app.callback(
         Output('year-dropdown', 'value'),

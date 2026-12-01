@@ -38,6 +38,27 @@ def build_driver_pit_laps(session, driver):
     return sorted(laps.astype(int).unique().tolist())
 
 
+def stint_boundary_positions(stints):
+    """Return lap-axis positions at the start of each stint after the first."""
+    boundaries = []
+    for following in stints[1:]:
+        start_lap = _number(following.get("start_lap"))
+        if start_lap is None:
+            continue
+        lap = int(start_lap) if float(start_lap).is_integer() else start_lap
+        boundaries.append({
+            "position": float(start_lap) - 0.5,
+            "lap": lap,
+            "source": "stint transition",
+        })
+    return boundaries
+
+
+def build_driver_stint_boundaries(session, driver):
+    """Return stint-change positions from the normalized plan used in both views."""
+    return stint_boundary_positions(build_driver_stints(session, driver))
+
+
 def session_lap_extent(session):
     """Return one shared lap-axis extent for the strategy chart and stint strip."""
     values = []

@@ -61,6 +61,27 @@
     const positionAt = function(series, time) {
         return [interpolate(series, time, 'x'), interpolate(series, time, 'y')];
     };
+    const trackPositionAt = function(miniStore, progress) {
+        const track = miniStore && miniStore.track;
+        const values = track && track.progress;
+        const xs = track && track.x;
+        const ys = track && track.y;
+        if (!values || values.length < 2 || values.length !== xs.length || values.length !== ys.length) return null;
+        const target = Math.max(values[0], Math.min(values[values.length - 1], progress));
+        const index = binarySearch(values, target);
+        if (index <= 0) return [xs[0], ys[0]];
+        if (index >= values.length) return [xs[xs.length - 1], ys[ys.length - 1]];
+        const span = Math.max(1e-9, values[index] - values[index - 1]);
+        const ratio = (target - values[index - 1]) / span;
+        return [
+            xs[index - 1] + ratio * (xs[index] - xs[index - 1]),
+            ys[index - 1] + ratio * (ys[index] - ys[index - 1])
+        ];
+    };
+    const replayPositionAt = function(miniStore, series, time) {
+        const trackPosition = trackPositionAt(miniStore, interpolate(series, time, 'dist'));
+        return trackPosition || positionAt(series, time);
+    };
     const advanceReplayClock = function(now) {
         if (state.clockOriginMs === null) {
             state.clockOriginMs = now;
@@ -253,8 +274,8 @@
     const updateMap = function(now) {
         const mini = plot('mini-track-map');
         if (!mini || !state.miniStore) return;
-        const rawP1 = positionAt(state.miniStore.d1, state.t);
-        const rawP2 = positionAt(state.miniStore.d2, state.t);
+        const rawP1 = replayPositionAt(state.miniStore, state.miniStore.d1, state.t);
+        const rawP2 = replayPositionAt(state.miniStore, state.miniStore.d2, state.t);
         updateMapCamera(rawP1, rawP2, now);
         drawReplayMap(mini, rawP1, rawP2);
     };
@@ -623,12 +644,45 @@ window.dash_clientside = Object.assign({}, window.dash_clientside, {
                     ys[low - 1] + ratio * (ys[low] - ys[low - 1])
                 ];
             };
+
+            const interpTrack = function(progress) {
+                const track = miniStore.track || {};
+                const values = track.progress || [], xs = track.x || [], ys = track.y || [];
+                if (values.length < 2 || values.length !== xs.length || values.length !== ys.length) return null;
+                const target = Math.max(values[0], Math.min(values[values.length - 1], progress));
+                let low = 0, high = values.length - 1;
+                while (low <= high) {
+                    const mid = (low + high) >>> 1;
+                    if (values[mid] < target) low = mid + 1;
+                    else if (values[mid] > target) high = mid - 1;
+                    else return [xs[mid], ys[mid]];
+                }
+                const i = Math.max(1, Math.min(values.length - 1, low));
+                const ratio = (target - values[i - 1]) / Math.max(1e-9, values[i] - values[i - 1]);
+                return [xs[i - 1] + ratio * (xs[i] - xs[i - 1]), ys[i - 1] + ratio * (ys[i] - ys[i - 1])];
+            };
+
+            const interpProgress = function(series, time) {
+                const times = series.t || [], values = series.dist || [];
+                if (!times.length || times.length !== values.length) return 0;
+                if (time <= times[0]) return values[0];
+                if (time >= times[times.length - 1]) return values[values.length - 1];
+                let low = 0, high = times.length - 1;
+                while (low <= high) {
+                    const mid = (low + high) >>> 1;
+                    if (times[mid] < time) low = mid + 1;
+                    else if (times[mid] > time) high = mid - 1;
+                    else return values[mid];
+                }
+                const ratio = (time - times[low - 1]) / Math.max(1e-6, times[low] - times[low - 1]);
+                return values[low - 1] + ratio * (values[low] - values[low - 1]);
+            };
             
             // Update Live Dashboard during hover (always responsive)
             window.dash_clientside.clientside.updateLiveDashboard(tSec, miniStore, true, hoverProgress);
 
-            const p1 = interpXY(d1, tSec);
-            const p2 = interpXY(d2, tSec);
+            const p1 = interpTrack(interpProgress(d1, tSec)) || interpXY(d1, tSec);
+            const p2 = interpTrack(interpProgress(d2, tSec)) || interpXY(d2, tSec);
             if (!p1 || !p2) return window.dash_clientside.no_update;
 
             // Keep hover light as well: Plotly can move the two mounted marker
@@ -737,6 +791,18 @@ window.dash_clientside = Object.assign({}, window.dash_clientside, {
                 return [x[idx - 1] + ratio * (x[idx] - x[idx - 1]), y[idx - 1] + ratio * (y[idx] - y[idx - 1])];
             };
 
+            const interpTrack = function(progress) {
+                const track = miniStore.track || {};
+                const values = track.progress || [], xs = track.x || [], ys = track.y || [];
+                if (values.length < 2 || values.length !== xs.length || values.length !== ys.length) return null;
+                const target = Math.max(values[0], Math.min(values[values.length - 1], progress));
+                const idx = binarySearch(values, target);
+                if (idx <= 0) return [xs[0], ys[0]];
+                if (idx >= values.length) return [xs[xs.length - 1], ys[ys.length - 1]];
+                const ratio = (target - values[idx - 1]) / Math.max(1e-9, values[idx] - values[idx - 1]);
+                return [xs[idx - 1] + ratio * (xs[idx] - xs[idx - 1]), ys[idx - 1] + ratio * (ys[idx] - ys[idx - 1])];
+            };
+
             const interpMetric = function(series, t, metric) {
                 const ts = series.t || [], values = series[metric] || [];
                 if (!ts.length || ts.length !== values.length) return 0;
@@ -778,8 +844,8 @@ window.dash_clientside = Object.assign({}, window.dash_clientside, {
             window.dash_clientside.clientside.updateLiveDashboard(tSec, miniStore, false, playbackProgress);
 
             // 1. Update Mini Map
-            const p1 = interpXY(miniStore.d1, tSec);
-            const p2 = interpXY(miniStore.d2, tSec);
+            const p1 = interpTrack(interpMetric(miniStore.d1, tSec, 'dist')) || interpXY(miniStore.d1, tSec);
+            const p2 = interpTrack(interpMetric(miniStore.d2, tSec, 'dist')) || interpXY(miniStore.d2, tSec);
             let miniDiv = document.getElementById('mini-track-map');
             if (miniDiv && p1 && p2) {
                 if (!miniDiv.data) miniDiv = miniDiv.querySelector('.js-plotly-plot') || miniDiv;
@@ -950,7 +1016,8 @@ window.dash_clientside = Object.assign({}, window.dash_clientside, {
             if (deltaEl && deltaLabelEl && delta !== null) {
                 deltaLabelEl.innerText = `${primaryName || 'D1'} VS ${secondaryName || 'D2'}`;
                 deltaEl.innerText = (delta >= 0 ? '+' : '-') + Math.abs(delta).toFixed(3) + 's';
-                deltaEl.style.color = delta >= 0 ? '#00ff00' : '#ff4444';
+                // Negative primary-minus-secondary gap means the primary is ahead.
+                deltaEl.style.color = delta <= 0 ? '#00ff00' : '#ff4444';
             }
         },
 

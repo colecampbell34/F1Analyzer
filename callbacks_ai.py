@@ -52,7 +52,7 @@ def _build_ai_session_context(params, d1_lap_value='fastest', d2_lap_value='fast
     # cannot erase classification, strategy, weather, or race-control context.
     session = load_session_with_preload(
         year, race, session_type, laps=True, weather=True, messages=True,
-        results=True, strategy=True, race_context=True,
+        results=True, strategy=True, race_context=True, circuit=True,
     )
     d1_mode, d1_lap_num = _lap_dropdown_to_mode(d1_lap_value)
     d2_mode, d2_lap_num = _lap_dropdown_to_mode(d2_lap_value)

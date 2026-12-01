@@ -90,6 +90,114 @@ def _validated_circuit_corners(circuit_corners, telemetry):
     return sorted(inside, key=lambda row: row['number']) if len(inside) >= max(4, int(len(valid) * 0.75)) else []
 
 
+def _add_track_reference_markers(fig, telemetry, lap_record, *, row=None, col=None):
+    """Add a checkered start/finish line and approximate S2/S3 track lines."""
+    if telemetry is None or telemetry.empty or not {'X', 'Y'}.issubset(telemetry.columns):
+        return
+    x = pd.to_numeric(telemetry['X'], errors='coerce').to_numpy(dtype=float)
+    y = pd.to_numeric(telemetry['Y'], errors='coerce').to_numpy(dtype=float)
+    valid_xy = np.isfinite(x) & np.isfinite(y)
+    if not valid_xy.any():
+        return
+
+    def add(trace):
+        if row is None:
+            fig.add_trace(trace)
+        else:
+            fig.add_trace(trace, row=row, col=col)
+
+    track_extent = max(float(np.ptp(x[valid_xy])), float(np.ptp(y[valid_xy])), 1.0)
+
+    def tangent_at(index, x_values, y_values):
+        for offset in range(1, min(len(x_values), 12)):
+            left = max(0, index - offset)
+            right = min(len(x_values) - 1, index + offset)
+            dx, dy = x_values[right] - x_values[left], y_values[right] - y_values[left]
+            norm = float(np.hypot(dx, dy))
+            if norm > 0:
+                return dx / norm, dy / norm
+        return None
+
+    def add_cross_track_line(px, py, tangent, *, checkered=False, label=None):
+        if tangent is None:
+            return
+        tx, ty = tangent
+        nx, ny = -ty, tx
+        extent = track_extent * 0.022
+        ends_x = [px - nx * extent, px + nx * extent]
+        ends_y = [py - ny * extent, py + ny * extent]
+        add(go.Scatter(
+            x=ends_x, y=ends_y, mode='lines',
+            line=dict(color='#101216', width=8), showlegend=False, hoverinfo='skip',
+        ))
+        if checkered:
+            fractions = np.linspace(-1, 1, 11)
+            add(go.Scatter(
+                x=[px + nx * extent * fraction for fraction in fractions],
+                y=[py + ny * extent * fraction for fraction in fractions],
+                mode='markers',
+                marker=dict(
+                    color=['#f4f1e8' if sample % 2 == 0 else '#101216' for sample in range(len(fractions))],
+                    size=8, symbol='square', line=dict(color='#f4f1e8', width=0.7),
+                ), showlegend=False, hoverinfo='skip',
+            ))
+            return
+        add(go.Scatter(
+            x=ends_x, y=ends_y, mode='lines',
+            line=dict(color='#f4f1e8', width=4), showlegend=False, hoverinfo='skip',
+        ))
+        annotation = dict(
+            x=px + nx * extent * 1.55, y=py + ny * extent * 1.55,
+            text=label, showarrow=False,
+            font=dict(size=10, color='#101216'),
+            bgcolor='#f4f1e8', bordercolor='#101216', borderwidth=1, borderpad=3,
+        )
+        if row is None:
+            fig.add_annotation(**annotation)
+        else:
+            fig.add_annotation(**annotation, row=row, col=col)
+
+    # Mark the first available location as the sampled start/finish reference.
+    # Do not close the path: a larger gap can be missing location samples.
+    valid_indices = np.flatnonzero(valid_xy)
+    first_index = int(valid_indices[0])
+    add_cross_track_line(
+        x[first_index], y[first_index], tangent_at(0, x[valid_xy], y[valid_xy]), checkered=True,
+    )
+
+    if not isinstance(lap_record, (dict, pd.Series)) or 'Time' not in telemetry:
+        return
+    raw_time = telemetry['Time']
+    if pd.api.types.is_timedelta64_dtype(raw_time):
+        elapsed = raw_time.dt.total_seconds().to_numpy(dtype=float)
+    else:
+        elapsed = pd.to_numeric(raw_time, errors='coerce').to_numpy(dtype=float)
+    time_valid = valid_xy & np.isfinite(elapsed)
+    if time_valid.sum() < 2:
+        return
+    elapsed, x_valid, y_valid = elapsed[time_valid], x[time_valid], y[time_valid]
+    order = np.argsort(elapsed, kind='stable')
+    elapsed, x_valid, y_valid = elapsed[order], x_valid[order], y_valid[order]
+    lap_values = dict(lap_record)
+    sector1 = pd.to_numeric(pd.Series([lap_values.get('duration_sector_1')]), errors='coerce').iloc[0]
+    sector2 = pd.to_numeric(pd.Series([lap_values.get('duration_sector_2')]), errors='coerce').iloc[0]
+    if not np.isfinite(sector1) or not np.isfinite(sector2):
+        return
+    if float(elapsed[-1] - elapsed[0]) <= 0:
+        return
+    for label, boundary in (('S2', float(sector1)), ('S3', float(sector1 + sector2))):
+        if boundary <= elapsed[0] or boundary >= elapsed[-1]:
+            continue
+        nearest = int(np.argmin(np.abs(elapsed - boundary)))
+        # Map each boundary to a nearby observed location only. If position
+        # samples are missing around the split, leave the marker out rather
+        # than interpolate across an unknown section of track.
+        if abs(float(elapsed[nearest]) - boundary) > 0.75:
+            continue
+        px, py = float(x_valid[nearest]), float(y_valid[nearest])
+        add_cross_track_line(px, py, tangent_at(nearest, x_valid, y_valid), label=label)
+
+
 def _build_dominance_fig(
     driver1,
     driver2,
@@ -149,13 +257,19 @@ def _build_dominance_fig(
     if fast_driver == driver1:
         d1_time, d1_lbl = fast_t, fast_lbl
         d2_time, d2_lbl = slow_t, slow_lbl
+        lap1, lap2 = fast_data[4], slow_data[4]
     else:
         d1_time, d1_lbl = slow_t, slow_lbl
         d2_time, d2_lbl = fast_t, fast_lbl
+        lap1, lap2 = slow_data[4], fast_data[4]
 
     official_corners = _validated_circuit_corners(circuit_corners, tel1)
-    corner_note = "official numbered corner markers" if official_corners else "estimated speed-dip markers"
-    title_text = f"Track Map - {mode_title}<br><sup>{d1_lbl}: {d1_time:.3f}s | {d2_lbl}: {d2_time:.3f}s · sampled locations · {corner_note}</sup>"
+    if mode == 'dominance':
+        corner_note = "official numbered corner markers" if official_corners else "estimated speed-dip markers"
+    else:
+        corner_note = "sector and start/finish markers"
+    scale_note = " · shared nonlinear speed color scale" if mode == 'speed' else ""
+    title_text = f"Track Map - {mode_title}<br><sup>{d1_lbl}: {d1_time:.3f}s | {d2_lbl}: {d2_time:.3f}s · sampled locations · {corner_note}{scale_note}</sup>"
 
     if mode in ('braking', 'speed'):
         fig = make_subplots(
@@ -192,9 +306,8 @@ def _build_dominance_fig(
                     ))
                 group_start = ms
 
-        # OpenF1 location traces can finish a few metres before their first
-        # sample. Close that tiny start/finish seam so every circuit is drawn
-        # continuously. A compact checkered marker identifies the join.
+        # Close only a tiny start/finish seam. The sampled start/finish marker
+        # is drawn separately below, even when a larger gap remains open.
         track_x = tel1_s['X'].to_numpy(dtype=float)
         track_y = tel1_s['Y'].to_numpy(dtype=float)
         if len(track_x) > 2:
@@ -208,22 +321,6 @@ def _build_dominance_fig(
                     mode='lines', line=dict(color=c1, width=7),
                     showlegend=False, hoverinfo='skip',
                 ))
-            dx, dy = track_x[1] - track_x[0], track_y[1] - track_y[0]
-            norm = float(np.hypot(dx, dy))
-            if norm > 0 and circuit_scale > 0 and closure <= circuit_scale * 0.03:
-                # Use small alternating squares across an estimated track-width
-                # line; coordinates remain illustrative, like the location data.
-                nx, ny = -dy / norm, dx / norm
-                extent = max(float(np.ptp(track_x)), float(np.ptp(track_y))) * 0.012
-                fig.add_trace(go.Scatter(
-                    x=[track_x[0] + nx * extent * t for t in (-1, -0.5, 0, 0.5, 1)],
-                    y=[track_y[0] + ny * extent * t for t in (-1, -0.5, 0, 0.5, 1)],
-                    mode='markers', marker=dict(
-                        color=['#f4f1e8', '#101216', '#f4f1e8', '#101216', '#f4f1e8'],
-                        size=7, symbol='square', line=dict(color='#f4f1e8', width=0.5),
-                    ), showlegend=False, hoverinfo='skip',
-                ))
-
         if not official_corners:
             for corner in _identify_corners(tel1, tel2):
                 winner = driver1 if corner['v1_min'] > corner['v2_min'] else driver2
@@ -240,6 +337,8 @@ def _build_dominance_fig(
                         f"{driver2}: {int(corner['v2_min'])} km/h"
                     ),
                 ))
+
+        _add_track_reference_markers(fig, tel1_s, lap1)
 
     elif mode == 'braking':
         # Braking intensity map, side-by-side (driver1 vs driver2).
@@ -286,12 +385,41 @@ def _build_dominance_fig(
 
         _add_brake_subplot(tel1_s, driver1, col=1, show_scale=False)
         _add_brake_subplot(tel2_s, driver2, col=2, show_scale=True)
+        _add_track_reference_markers(fig, tel1_s, lap1, row=1, col=1)
+        _add_track_reference_markers(fig, tel2_s, lap2, row=1, col=2)
     
     elif mode == 'speed':
-        # Top speed map, side-by-side (driver1 vs driver2).
+        # Absolute speed maps with one shared robust scale for comparison.
+        # Per-subplot automatic scaling made similar colors mean different speeds.
+        speed_data = []
+        for base_tel in (tel1_s, tel2_s):
+            d_dense, x_dense, y_dense = _build_dense_grid(base_tel, step_m=4.5)
+            speed_dense = _interp_metric(base_tel, 'Speed', d_dense)
+            speed_data.append((d_dense, x_dense, y_dense, speed_dense))
+        finite_speeds = np.concatenate([
+            values[np.isfinite(values)] for *_coords, values in speed_data if np.isfinite(values).any()
+        ]) if any(np.isfinite(values).any() for *_coords, values in speed_data) else np.array([0.0, 1.0])
+        speed_min, speed_max = float(np.nanmin(finite_speeds)), float(np.nanmax(finite_speeds))
+        speed_span = max(speed_max - speed_min, 1.0)
+        speed_power = 2.2
+        tick_positions = np.linspace(0, 1, 6).tolist()
+        tick_labels = [
+            str(int(round((speed_min + speed_span * (position ** (1 / speed_power))) / 10) * 10))
+            for position in tick_positions
+        ]
+
         def _add_speed_subplot(base_tel_s, drv_label, col, show_scale):
-            d_dense, x_dense, y_dense = _build_dense_grid(base_tel_s, step_m=4.5)
-            speed_dense = _interp_metric(base_tel_s, 'Speed', d_dense)
+            panel_index = col - 1
+            _d_dense, x_dense, y_dense, speed_dense = speed_data[panel_index]
+            other_d, _other_x, _other_y, other_speed = speed_data[1 - panel_index]
+            own_progress = (_d_dense - _d_dense[0]) / max(float(_d_dense[-1] - _d_dense[0]), 1e-9)
+            other_progress = (other_d - other_d[0]) / max(float(other_d[-1] - other_d[0]), 1e-9)
+            comparison_speed = np.interp(own_progress, other_progress, other_speed)
+            normalized_speed = np.clip((speed_dense - speed_min) / speed_span, 0, 1)
+            color_values = normalized_speed ** speed_power
+            # Keep the rainbow for absolute speed and widen the path where
+            # the drivers differ, so a large gap is visible without hover.
+            speed_gap_size = 8 + np.clip(np.abs(speed_dense - comparison_speed), 0, 24) * 0.3
             fig.add_trace(go.Scatter(
                 x=x_dense, y=y_dense, mode='lines',
                 line=dict(color='rgba(255,255,255,0.18)', width=3),
@@ -299,27 +427,36 @@ def _build_dominance_fig(
             ), row=1, col=col)
             fig.add_trace(go.Scatter(
                 x=x_dense, y=y_dense, mode='markers',
+                customdata=speed_dense,
                 marker=dict(
-                    color=speed_dense,
-                    colorscale='Viridis',
-                    size=8,
+                    color=color_values,
+                    colorscale='Turbo',
+                    cmin=0,
+                    cmax=1,
+                    size=speed_gap_size,
                     opacity=0.95,
                     line=dict(width=0),
                     showscale=bool(show_scale),
                     colorbar=dict(
-                        title='',
+                        title='Speed<br>(km/h)',
                         thickness=14,
                         len=0.78,
                         x=1.03,
-                        y=0.5
+                        y=0.5,
+                        tickvals=tick_positions,
+                        ticktext=tick_labels,
                     ) if show_scale else None
                 ),
                 showlegend=False,
-                hovertemplate=f'{drv_label}<br>Speed: %{{marker.color:.1f}} km/h<extra></extra>'
+                hovertemplate=(
+                    f'{drv_label}<br>Speed: %{{customdata:.1f}} km/h<extra></extra>'
+                )
             ), row=1, col=col)
 
         _add_speed_subplot(tel1_s, driver1, col=1, show_scale=False)
         _add_speed_subplot(tel2_s, driver2, col=2, show_scale=True)
+        _add_track_reference_markers(fig, tel1_s, lap1, row=1, col=1)
+        _add_track_reference_markers(fig, tel2_s, lap2, row=1, col=2)
 
     if official_corners and mode == 'dominance':
         customdata = [row.get('letter') or '' for row in official_corners]
@@ -333,6 +470,23 @@ def _build_dominance_fig(
             name='Official turn', showlegend=False,
             hovertemplate='Turn %{text}%{customdata}<extra></extra>',
         ))
+    elif mode == 'speed':
+        # The two speed panels can have slightly different sampled position
+        # traces, so validate each set of official corners against its own lap.
+        for corner_telemetry, subplot_col in ((tel1_s, 1), (tel2_s, 2)):
+            panel_corners = _validated_circuit_corners(circuit_corners, corner_telemetry)
+            if not panel_corners:
+                continue
+            fig.add_trace(go.Scatter(
+                x=[row['x'] for row in panel_corners],
+                y=[row['y'] for row in panel_corners],
+                mode='markers+text', text=[str(row['number']) for row in panel_corners],
+                textposition='middle center', textfont=dict(size=8, color='#101216'),
+                customdata=[row.get('letter') or '' for row in panel_corners],
+                marker=dict(color='#f4f1e8', size=13, symbol='circle', line=dict(color='#101216', width=1.4)),
+                name='Official turn', showlegend=False,
+                hovertemplate='Turn %{text}%{customdata}<extra></extra>',
+            ), row=1, col=subplot_col)
 
     # Legend surrogates
     if mode == 'dominance':

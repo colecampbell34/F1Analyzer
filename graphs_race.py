@@ -111,6 +111,7 @@ def _add_status_legend(fig):
 def _build_strategy_fig(session, driver1, driver2, lbl1, lbl2, c1, c2):
     """Plot stint pace, pit changes, and available weather samples."""
     from plotly.subplots import make_subplots
+    from strategy_insights import build_driver_stint_boundaries
 
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.05,
                         row_heights=[0.75, 0.25], subplot_titles=("", "Track temperature (°C)"))
@@ -133,17 +134,24 @@ def _build_strategy_fig(session, driver1, driver2, lbl1, lbl2, c1, c2):
                         showlegend=False,
                         hovertemplate=f"{driver} · {compound}<br>Lap %{{x}} · %{{y:.3f}}s<extra></extra>",
                     ), row=1, col=1)
-        for pit_lap in _pit_laps(session, driver):
-            fig.add_vline(x=pit_lap, line_width=1.5, line_dash="dot", line_color=color, opacity=0.65, row="all", col="all")
+        for boundary in build_driver_stint_boundaries(session, driver):
+            fig.add_vline(
+                x=boundary["position"], line_width=1.5, line_dash="dot",
+                line_color=color, opacity=0.65, row="all", col="all",
+            )
 
     has_status = _add_status_regions(fig, session)
     _add_driver_legend_entries(fig, [(driver1, c1), (driver2, c2)], row=1, col=1)
     _add_status_legend(fig)
-    for compound in compound_drawn:
-        if compound in COMPOUND_COLORS:
-            fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name=compound,
-                                     marker=dict(color=COMPOUND_COLORS[compound], size=9),
-                                     showlegend=False, legend="legend"), row=1, col=1)
+    compound_order = {name: index for index, name in enumerate(("SOFT", "MEDIUM", "HARD", "INTERMEDIATE", "WET"))}
+    for compound in sorted(compound_drawn, key=lambda name: compound_order.get(name, 99)):
+        fig.add_trace(go.Scatter(
+            x=[None], y=[None], mode="markers", name=compound,
+            marker=dict(color=COMPOUND_COLORS.get(compound, "#737980"), size=9, symbol="circle"),
+            # Leave compounds ungrouped so Plotly lays each key inline instead
+            # of stacking the members of one legend group vertically.
+            showlegend=True, hoverinfo="skip",
+        ), row=1, col=1)
 
     weather = getattr(session, "weather", pd.DataFrame())
     laps = session.laps.dropna(subset=["date_start", "lap_duration", "lap_number"]).copy() if session is not None and not session.laps.empty else pd.DataFrame()
@@ -182,7 +190,15 @@ def _build_strategy_fig(session, driver1, driver2, lbl1, lbl2, c1, c2):
         note = "Race-control intervals are unavailable." if messages_state == "unavailable" else "No mapped SC/VSC/red-flag interval was found."
         fig.add_annotation(text=note, x=0.01, y=0.98, xref="paper", yref="paper", xanchor="left", yanchor="top", showarrow=False, font=dict(size=10, color="#9ba0a6"))
 
-    _apply_base_layout(fig, title="Strategy & Weather", legend=dict(orientation="h", yanchor="bottom", y=1.0, xanchor="center", x=0.5, font=dict(size=10)), uirevision="strategy")
+    _apply_base_layout(
+        fig, title="Strategy & Weather",
+        legend=dict(
+            orientation="h", yanchor="bottom", y=1.0,
+            xanchor="center", x=0.5,
+            font=dict(size=10),
+        ),
+        uirevision="strategy",
+    )
     from strategy_insights import session_lap_extent
 
     max_lap = session_lap_extent(session)

@@ -12,14 +12,16 @@ TAB_HEIGHTS = {
     'telemetry':    'calc(100dvh - 315px)',
     'strategy_top': 'calc((100dvh - 215px) / 2)',
     'strategy_bot': 'calc((100dvh - 215px) / 2)',
-    'race_top':     'calc((100dvh - 180px) / 2)',
-    'race_bot':     'calc((100dvh - 250px) / 2)',
+    # Race & Pace has a summary row above both charts; reserve that height so
+    # the two plots fit within the fixed-height desktop workspace.
+    'race_top':     'calc((100dvh - 300px) / 2)',
+    'race_bot':     'calc((100dvh - 300px) / 2)',
     'sidecar':      'calc((100dvh - 480px) / 2)',
 }
 
 # Displayed once above the active view instead of repeating inside every panel.
 DATA_AVAILABILITY_NOTE = html.Span(
-    "Historical sessions from 2023 onward are available after the source marks them complete. OpenF1 samples telemetry at about 3.7 Hz; individual laps or optional result, weather, and position data can be incomplete.",
+    "OpenF1 samples telemetry at about 3.7 Hz; individual laps or optional result, weather, and position data can be incomplete.",
     className='data-availability-note',
 )
 
@@ -289,11 +291,6 @@ telemetry_controls = html.Div([
                        style={'fontWeight': 'bold', 'width': '100%'})
         ], md=2, xs=6, style={'display': 'flex', 'alignItems': 'center', 'marginTop': '0.35rem'}),
         dbc.Col([
-            dbc.Button("Replay Focus", id='replay-focus-btn', color='danger', outline=True, size='sm', n_clicks=0,
-                       title='Expand the lap replay workspace',
-                       style={'fontWeight': 'bold', 'width': '100%'})
-        ], md=2, xs=12, style={'display': 'flex', 'alignItems': 'center', 'marginTop': '0.35rem'}),
-        dbc.Col([
             dbc.Checklist(
                 id='mini-map-follow-toggle',
                 options=[{'label': ' Follow cars', 'value': 'follow'}],
@@ -302,11 +299,11 @@ telemetry_controls = html.Div([
                 switch=True,
                 style={'color': '#aaa', 'fontSize': '0.78rem', 'whiteSpace': 'nowrap'},
             )
-        ], md=2, xs=6, style={'display': 'flex', 'alignItems': 'center', 'marginTop': '0.35rem'}),
+        ], md=3, xs=6, style={'display': 'flex', 'alignItems': 'center', 'marginTop': '0.35rem'}),
         dbc.Col([
             html.Div("Lap Time: 0.00s / 0.00s", id='lap-playback-time-label',
                      style={'color': '#aaa', 'fontSize': '0.82rem', 'width': '100%'})
-        ], md=2, xs=6, style={'display': 'flex', 'alignItems': 'center', 'marginTop': '0.35rem'})
+        ], md=3, xs=6, style={'display': 'flex', 'alignItems': 'center', 'marginTop': '0.35rem'})
     ])
 ], className='telemetry-controls-panel',
    style={'padding': '0.5rem 1rem', 'backgroundColor': '#1a1a1a', 'borderRadius': '6px',
@@ -385,7 +382,7 @@ content = html.Main([
 
         dcc.Tab(id='tab-telemetry-control', label=_tab_label(
             'Telemetry',
-            "Telemetry compares two selected laps using speed, gap, throttle/brake, gear, track position, and G-force. Use Replay Focus to watch the lap evolve.",
+            "Telemetry compares two selected laps using speed, gap, throttle/brake, gear, track position, and G-force. Use the replay controls to watch the lap evolve.",
             'beginner'
         ), value='tab-telemetry', children=[
             telemetry_controls,
@@ -749,7 +746,6 @@ app_layout = dbc.Container([
 
     dcc.Store(id='dashboard-params-store', storage_type='session'),
     dcc.Store(id='phone-disclaimer-store', storage_type='local', data={}),
-    dcc.Store(id='replay-focus-store', storage_type='memory', data=False),
     dcc.Store(id='latest-race-store', storage_type='memory'),
     dcc.Store(id='gg-data-store', storage_type='memory'),
     dcc.Store(id='mini-map-store', storage_type='memory'),

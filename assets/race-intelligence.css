@@ -937,7 +937,7 @@ div[class*="tab-container"] {
 .stint-overview-panel {
     position: relative;
     display: block;
-    padding: 0.45rem 0.65rem 0.45rem 64px;
+    padding: 0.45rem 0.65rem 0.45rem 88px;
 }
 
 .stint-overview-kicker {
@@ -960,8 +960,7 @@ div[class*="tab-container"] {
     bottom: -2px;
     width: 2px;
     margin: 0;
-    background: #f7f7f3;
-    box-shadow: 0 0 0 1px #101216;
+    background: #101216;
     transform: translateX(-50%);
 }
 

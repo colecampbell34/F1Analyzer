@@ -13,13 +13,18 @@ def _render_stint_overview(stints_by_driver, total_laps=None):
 
     rows = []
     drawable_by_driver = []
-    for driver, stints, pit_laps in stints_by_driver:
+    from strategy_insights import stint_boundary_positions
+
+    for driver, stints, _pit_markers in stints_by_driver:
         if not stints:
             continue
         drawable = [stint for stint in stints if stint.get('start_lap') is not None and stint.get('end_lap') is not None]
         if not drawable:
             continue
-        drawable_by_driver.append((driver, drawable, pit_laps))
+        # Derive these from the rendered stints themselves. This keeps marker
+        # positions anchored to the visible color boundaries.
+        marker_laps = stint_boundary_positions(drawable)
+        drawable_by_driver.append((driver, drawable, marker_laps))
     if total_laps is None:
         total_laps = max(
             (stint['end_lap'] for _, stints, _ in drawable_by_driver for stint in stints),
@@ -27,7 +32,7 @@ def _render_stint_overview(stints_by_driver, total_laps=None):
         )
     total_laps = max(float(total_laps), 1.0)
 
-    for driver, drawable, pit_laps in drawable_by_driver:
+    for driver, drawable, marker_laps in drawable_by_driver:
         bars = []
         for stint in drawable:
             lap_count = max(1, stint['end_lap'] - stint['start_lap'] + 1)
@@ -50,11 +55,11 @@ def _render_stint_overview(stints_by_driver, total_laps=None):
                 },
             ))
         markers = [html.Span(
-            title=f"Pit stop on lap {pit_lap}",
+            title=f"Pit / tyre change at the start of lap {marker_lap['lap']}",
             className='stint-pit-marker',
-            style={'left': f"{float(pit_lap) / (total_laps + 0.5) * 100:.3f}%"},
-            **{'aria-label': f"Pit stop on lap {pit_lap}"},
-        ) for pit_lap in pit_laps]
+            style={'left': f"{marker_lap['position'] / (total_laps + 0.5) * 100:.3f}%"},
+            **{'aria-label': f"Pit / tyre change at the start of lap {marker_lap['lap']}"},
+        ) for marker_lap in marker_laps]
         rows.append(html.Div([
             html.Strong(driver, className='stint-driver-code'),
             html.Div([*bars, *markers], className='stint-bar', title=f'{driver}: {int(total_laps) if float(total_laps).is_integer() else total_laps} laps'),
@@ -367,17 +372,13 @@ def register_tab_callbacks(app):
                     fig_deg = _not_applicable_figure("Tyre degradation not applicable for practice sessions")
                     stint_overview = html.Div('Stint plan is available for Race and Sprint sessions.', className='stint-overview-empty')
                 else:
-                    from strategy_insights import (
-                        build_driver_pit_laps,
-                        build_driver_stints,
-                        session_lap_extent,
-                    )
+                    from strategy_insights import build_driver_stints, session_lap_extent
                     fig_strat = _build_strategy_fig(session, d1, d2, lbl1, lbl2, c1, c2)
                     fig_deg = _build_deg_fig(session, d1, d2, lbl1, lbl2, c1, c2)
                     total_laps = session_lap_extent(session)
                     stint_overview = _render_stint_overview([
-                        (d1, build_driver_stints(session, d1), build_driver_pit_laps(session, d1)),
-                        (d2, build_driver_stints(session, d2), build_driver_pit_laps(session, d2)),
+                        (d1, build_driver_stints(session, d1), []),
+                        (d2, build_driver_stints(session, d2), []),
                     ], total_laps=total_laps)
 
                 return stint_overview, fig_strat, fig_deg, cache_key

@@ -84,9 +84,6 @@ def test_url_restore_numbered_laps_replay_and_views(viewport, mobile):
             if play.is_enabled():
                 play.click()
                 page.locator("#pause-resume-lap-btn").click()
-                focus = page.locator("#replay-focus-btn")
-                if focus.is_visible():
-                    focus.click()
 
             page.locator("#download-active-chart-btn").wait_for(state="visible")
             page.locator("#download-active-chart-btn").click()

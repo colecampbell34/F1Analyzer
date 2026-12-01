@@ -373,7 +373,25 @@ def _build_leaderboard_children(session, session_name, year=None, race=None):
                         else row.get('best_lap_time')
                     )
 
-                if raw_time is not None:
+                raw_status = row.get('status')
+                status = '' if pd.isna(raw_status) else str(raw_status).strip().upper()
+                known_nonfinish = status in {'DNF', 'DNS', 'DSQ'}
+                has_time = pd.notna(raw_time)
+                if is_race and known_nonfinish:
+                    time_str = status
+                elif is_race and not has_time:
+                    # Some result feeds omit both the race time and the
+                    # retirement flag. Keep those rows readable and avoid
+                    # rendering a formatted NaN gap.
+                    gap_value = row.get('gap')
+                    has_lap_gap = isinstance(gap_value, str) and 'lap' in gap_value.casefold()
+                    if has_lap_gap:
+                        time_str = gap_value
+                    elif pd.isna(row.get('position')):
+                        time_str = 'DNF'
+                    else:
+                        time_str = status or 'FINISHED'
+                elif has_time:
                     if leader_time is None:
                         leader_time = float(raw_time)
                         mins = int(leader_time // 60)
@@ -386,15 +404,15 @@ def _build_leaderboard_children(session, session_name, year=None, race=None):
                                 time_str = gap
                             else:
                                 try:
-                                    time_str = f"+{float(gap):.3f}s"
+                                    gap_value = float(gap)
+                                    time_str = f"+{gap_value:.3f}s" if pd.notna(gap_value) else f"+{float(raw_time) - leader_time:.3f}s"
                                 except (TypeError, ValueError):
                                     time_str = f"+{float(raw_time) - leader_time:.3f}s"
                         else:
                             gap = float(raw_time) - leader_time
                             time_str = f"+{gap:.3f}s"
                 else:
-                    status = row.get('status', '')
-                    time_str = status if isinstance(status, str) else ""
+                    time_str = row.get('status', '') if isinstance(row.get('status'), str) else ""
 
                 row_div = html.Div([
                     html.Span(f"{pos_str} ",
