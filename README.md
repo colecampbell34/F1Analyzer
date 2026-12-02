@@ -5,89 +5,100 @@
 [![OpenF1](https://img.shields.io/badge/data-OpenF1-red.svg)](https://openf1.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-A technical Formula 1 analysis desk for comparing drivers through lap timing,
-telemetry, track position, race pace, and strategy. Google Gemini can answer
-follow-up questions using the selected session's published data.
+F1 Analyzer is a technical comparison desk for Formula 1 sessions.
+Choose a session and two drivers, then compare lap timing, car telemetry, track
+position, race pace, and strategy. Optional Gemini analysis explains the selected
+session using the data currently loaded in the dashboard.
 
-The interface is designed as an engineering workspace: restrained, dense where
-it matters, and focused on explaining a performance delta.
+The interface is designed as a motorsport engineering workspace: compact,
+responsive, and focused on explaining performance differences.
 
-## Coverage and data limits
+## What it does
 
-- The app supports completed sessions from 2023 onward. A session is eligible
-  once its published end time is at least 30 minutes in the past and it is not
-  marked canceled. Live timing is not supported.
-- OpenF1 is the primary source for sessions, drivers, laps, selected-lap car
-  and location traces, results, starting grid, stints, pits, weather, and race
-  control. Jolpica-F1 can supplement missing classification data; the
-  interface retains source labels so supplements are not presented as OpenF1
-  values.
-- Selected-lap car and location streams are sampled at about 3.7 Hz. The map
-  uses approximate, session-relative coordinates, and integrated distance is a
-  progress estimate rather than official circuit distance. Speed and other
-  car-only analysis can work without location data; track maps and replay
-  require sufficient aligned location samples.
-- OpenF1 does not publish FastF1-equivalent deleted-lap accuracy or exact
-  per-lap track status. Pit and race-control records support useful exclusions
-  and derived status overlays, but cannot guarantee exact parity with FastF1.
-- Pit-lane duration and stationary tyre-service duration are different
-  measurements. The dashboard keeps them distinct and does not infer service
-  time from pit-lane time.
-- OpenF1 documents historical access from 2023 onward and publishes limits of
-  3 requests per second and 30 per minute. Its public API is intended for
-  educational, research, and non-commercial fan engagement. Review the
-  [OpenF1 terms and API documentation](https://openf1.org/docs/) before
-  commercial use.
+- Select a completed session from the 2023 onward archive, choose drivers, and
+  create a bookmarkable comparison. “Latest race”, “Top 2”, and “Closest” help
+  start a comparison quickly.
+- Compare speed, throttle, brake, gear, RPM, DRS, and lap delta. Replay and
+  hover interactions run in the browser so playback does not generate a Python
+  request on every frame.
+- Inspect track-map dominance, braking, and speed views, with estimated corner
+  markers and driver summaries when location coverage is adequate.
+- Review tyre stints, pit-stop context, estimated degradation, weather, race
+  gaps, grid-to-finish results, and field pace where the source feed provides
+  the needed records.
+- Ask Gemini questions grounded in the loaded session, selected laps, strategy,
+  weather, and race-control context. Telemetry context is included only when
+  usable traces are available. AI output is explanatory and should not be
+  treated as an official classification or measurement.
+- Download the active Plotly chart and use the responsive desktop or mobile
+  layout.
 
-## Key features
+## Data coverage and limits
 
-- Latest Race shortcut and historical year, event, session, and driver pickers.
-- Speed, throttle, brake, gear, RPM, DRS, and lap-delta comparison with
-  browser-side replay controls.
-- Track-map dominance, braking, and speed overlays; corner markers are
-  heuristic because third-party circuit geometry is not yet verified against
-  OpenF1's session-relative coordinates.
-- Tyre-stint plans, estimated degradation, weather, race gaps, grid-to-finish
-  context, and field pace distribution when the relevant provider data is
-  available.
-- Grounded AI analysis with session, selected-lap, strategy, weather, and
-  race-control context when those feeds are available and `GEMINI_API_KEY` is
-  configured. When both selected-lap traces are usable, AI context also
-  includes approximate lap-progress time-gap changes alongside speed,
-  throttle, and braking samples so answers can explain where a driver gained
-  time. These derived windows do not identify verified corner numbers or
-  precise track locations.
-<!-- Temporarily disabled: feedback capture.
-- Bookmarkable URLs, feedback capture, chart downloads, and responsive
-  desktop/mobile layouts.
--->
-- Bookmarkable URLs, chart downloads, and responsive desktop/mobile layouts.
+OpenF1 is the primary source for session schedules, drivers, laps, selected-lap
+car and location traces, results, starting grid, stints, pits, weather,
+race-control, position, and interval data. Jolpica-F1 may supplement missing
+classification data. Provider and supplement provenance is retained in the
+normalized records and surfaced where relevant.
 
-## Architecture
+Only completed sessions from 2023 onward are offered. A session must be at
+least 30 minutes past its published end and must not be canceled. Live timing
+is outside the app’s scope. OpenF1 publishes free API limits of 3 requests per
+second and 30 per minute. This app spaces requests and caps them at 25 per
+minute per process; the cap is not shared between Vercel instances. Review the
+[OpenF1 documentation and terms](https://openf1.org/docs/) before changing
+endpoint behavior or using the service commercially.
 
-- `app.py` owns Flask/Dash routes, HTTP cache headers, and startup policy.
-- `layout.py` owns components and stable IDs; callbacks treat those IDs as a
-  public contract.
-- `callbacks.py`, `callbacks_telemetry.py`, `callbacks_tabs.py`, and
-  `callbacks_ai.py` orchestrate selection and views.
-- `session_data.py` is the validated OpenF1/Jolpica HTTP and normalized-data
-  boundary. `data.py` provides callback-facing session, cache, and preload
-  helpers.
-- `telemetry_prep.py`, `graphs_*.py`, `graph_shared.py`, and
-  `strategy_insights.py` transform normalized frames into deterministic
-  figures and summaries.
-- `runtime.py` owns local versus serverless storage policy.
-- `assets/race-intelligence.css` owns the visual system; `assets/scripts.js`
-  contains browser-side replay and high-frequency interactions.
+OpenF1 car and location samples are about 3.7 Hz. Location coordinates have an
+arbitrary origin and are approximate. The map shows relative shape, and the
+integrated-speed distance axis is estimated progress; neither is calibrated
+circuit distance. Car-only telemetry can still support speed, throttle, brake,
+gear, RPM, and DRS when location coverage is missing. Track maps, replay, and
+estimated-G views need enough usable location samples. Car and location data
+are joined only within 750 ms, and long gaps are not interpolated.
 
-See [architecture](docs/ARCHITECTURE.md), [deployment](docs/DEPLOYMENT.md),
-[Render deployment](docs/RENDER.md), and the completed
+OpenF1 does not provide FastF1-equivalent deleted-lap accuracy or an exact
+per-lap track-status field. Pit and race-control records support exclusions
+and derived status overlays, but cannot guarantee exact clean-lap filtering.
+Pit-lane duration and stationary tyre-service duration are distinct fields.
+Qualifying phase arrays and lapped gap strings retain their source meaning.
+Optional missing feeds should limit only the affected view, not unrelated
+analysis.
+
+## Repository map
+
+| Path | Responsibility |
+| --- | --- |
+| `app.py` | Flask/Dash app, HTTP routes, cache headers, liveness, preload API, and startup |
+| `layout.py` | Dash component tree and stable component IDs |
+| `callbacks.py`, `callbacks_shared.py` | Selection, URL state, common callback helpers, timing logs |
+| `callbacks_telemetry.py`, `callbacks_tabs.py`, `callbacks_ai.py` | Telemetry, analysis tabs, and AI callback registration |
+| `session_data.py` | OpenF1/Jolpica HTTP, provider validation, normalization, provenance, and request pacing |
+| `data.py` | Callback-facing session access, caches, color resolution, and preload policy |
+| `telemetry_prep.py`, `shared_cache.py` | Selected-lap trace preparation and optional bounded Redis sharing |
+| `graphs.py`, `graphs_*.py`, `graph_shared.py`, `graphs_common.py` | Deterministic Plotly graph builders and shared graph math |
+| `strategy_insights.py`, `telemetry_dynamics.py`, `ai_utils.py` | Strategy summaries, derived telemetry, and grounded AI context |
+| `runtime.py`, `ai_cache.py`, `ai_config.py` | Runtime storage policy, local AI cache, and AI configuration |
+| `assets/custom.css`, `assets/race-intelligence.css` | Responsive mechanics and the visual system, respectively |
+| `assets/scripts.js` | Browser-side replay, chart hover, resizing, loading, and downloads |
+| `assets/service-worker.js`, `assets/manifest.json` | Small PWA shell; only versioned icon assets use cache-first storage |
+| `scripts/probe_openf1.py` | Opt-in, paced, read-only endpoint coverage probe |
+| `tests/` | Unit/data tests and the opt-in Playwright browser smoke test |
+| `docs/` | Architecture and hosting details plus the OpenF1 migration record |
+
+Graph builders consume normalized frames and remain deterministic: they do not
+read Flask or Dash request state. Do not recreate FastF1 `Session` or `Laps`
+compatibility APIs. Component IDs in `layout.py` are a public contract for
+callbacks and browser checks; search all references before renaming an ID.
+
+More detail: [architecture](docs/ARCHITECTURE.md), [Vercel
+deployment](docs/DEPLOYMENT.md), [Render deployment](docs/RENDER.md), and the
 [OpenF1 migration record](docs/OPENF1_MIGRATION_PLAN.md).
 
 ## Local setup
 
 Use Python 3.12 for deployment parity. The app listens on port 8000 when run
-directly:
+directly.
 
 ```bash
 python3.12 -m venv .venv
@@ -96,75 +107,117 @@ python -m pip install -r requirements-dev.txt
 python app.py
 ```
 
-Optional environment variables (set secrets in the host environment; do not
-commit `.env`):
+Open `http://127.0.0.1:8000`. `requirements.txt` contains runtime dependencies;
+`requirements-dev.txt` adds pytest, Ruff, and Playwright for development. A
+Gemini key is optional. Do not commit `.env` files, provider payload dumps, or
+runtime cache files.
 
-- `GEMINI_API_KEY` enables AI analysis.
-<!-- Temporarily disabled: - `FEEDBACK_ADMIN_TOKEN` protects feedback review and performance endpoints. -->
-- `PUBLIC_BASE_URL` sets the Open Graph canonical URL.
-- `AI_CACHE_DIR` overrides the local AI response cache directory.
-<!-- Temporarily disabled: `FEEDBACK_DIR` overrides feedback storage. -->
-- `ENABLE_BACKGROUND_PRELOAD` controls background session loads; it defaults
-  off on Vercel and on for persistent, non-serverless processes.
-- `KV_REST_API_URL` / `KV_REST_API_TOKEN`,
-  `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`, or
-  `F1_ANALYZER_REDIS_REST_URL` / `F1_ANALYZER_REDIS_REST_TOKEN` enable the
-  optional Upstash shared cache for prepared selected-lap comparisons.
-  `F1_ANALYZER_SHARED_CACHE_ENABLED=0` disables it, and
-  `F1_ANALYZER_REDIS_TIMEOUT_SECONDS` adjusts its request timeout.
-- `OPENF1_TELEMETRY_CURRENT_TTL_SECONDS` and
-  `OPENF1_TELEMETRY_HISTORICAL_TTL_SECONDS` set prepared-telemetry cache TTLs;
-  defaults are 6 hours and 30 days. `OPENF1_TELEMETRY_MAX_POINTS` caps
-  serialized trace points (default 3,600). `TELEMETRY_PREP_CACHE_MAXSIZE`
-  sets the process-local prepared-comparison cache size (default 8).
-- `OPENF1_TELEMETRY_LOCK_WAIT_SECONDS` sets how long a request waits for
-  another instance to populate a shared-cache miss (default 18 seconds).
-- `CALLBACK_TIMING_THRESHOLD_MS` sets the slow-callback logging threshold
-  (default 400 ms); `LOG_ALL_CALLBACKS=1` logs every callback.
-- `ENABLE_VERCEL_ANALYTICS=1` adds Vercel Analytics scripts to the page.
+### Environment variables
 
-Provider responses are cached in bounded process memory (up to 512 entries and
-64 MB); historical session-key data is retained for up to 30 days, while an
-empty result/grid response is retried after 5 minutes. Normalized session
-bundles have a separate process-local LRU cache. Prepared selected-lap
-comparisons have a bounded local cache and can optionally be shared through
-Upstash; Upstash does not store raw session-wide telemetry. OpenF1 requests are
-paced and capped at 25 per minute per process. That limiter is not global
-across Vercel instances. Process memory and local runtime files are ephemeral
-on Vercel and are not durable storage on Render Free; use managed storage for
-durable data or globally coordinated rate limiting.
+| Variable | Default / purpose |
+| --- | --- |
+| `GEMINI_API_KEY` | Unset. Enables Gemini analysis when configured. |
+| `PUBLIC_BASE_URL` | Unset. Sets the canonical Open Graph URL and image base. |
+| `AI_CACHE_DIR` | `ai_cache` locally, `/tmp/ai_cache` on Vercel. Overrides local AI response cache directory. |
+| `ENABLE_BACKGROUND_PRELOAD` | Enabled on persistent processes and disabled on Vercel unless explicitly set. Background preloading requires a persistent process. |
+| `KV_REST_API_URL` / `KV_REST_API_TOKEN` | Optional Upstash REST credentials for shared selected-lap comparisons. |
+| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Alternative Upstash credential names. |
+| `F1_ANALYZER_REDIS_REST_URL` / `F1_ANALYZER_REDIS_REST_TOKEN` | Preferred explicit Upstash credential names. |
+| `F1_ANALYZER_SHARED_CACHE_ENABLED` | Defaults on when credentials exist; set to `0` to disable shared caching. |
+| `F1_ANALYZER_REDIS_TIMEOUT_SECONDS` | Upstash request timeout; default 4 seconds, clamped to 0.2–5 seconds. |
+| `OPENF1_TELEMETRY_CURRENT_TTL_SECONDS` | Current-season prepared trace TTL; default 21,600 seconds (6 hours). |
+| `OPENF1_TELEMETRY_HISTORICAL_TTL_SECONDS` | Historical prepared trace TTL; default 2,592,000 seconds (30 days). |
+| `OPENF1_TELEMETRY_MAX_POINTS` | Maximum serialized points per selected-lap trace; default 3,600. |
+| `TELEMETRY_PREP_CACHE_MAXSIZE` | Process-local selected-lap comparison cache; default 8 entries. |
+| `OPENF1_TELEMETRY_LOCK_WAIT_SECONDS` | Maximum wait for another instance to populate a shared-cache miss; default 18 seconds. |
+| `CALLBACK_TIMING_THRESHOLD_MS` | Log callbacks slower than this threshold; default 400 ms. |
+| `LOG_ALL_CALLBACKS` | Set to `1` to log every measured callback. |
+| `ENABLE_VERCEL_ANALYTICS` | Set to `1` to add Vercel Analytics scripts to the page. |
 
-## Tests and checks
+Set secrets in the hosting provider’s environment settings. Do not expose
+`GEMINI_API_KEY` or Redis credentials in client-side assets.
+
+### Cache and runtime behavior
+
+Provider JSON responses use bounded process memory (up to 512 entries and 64
+MB). Historical session-key data may be retained for up to 30 days; empty result
+or grid responses are retried after 5 minutes. Normalized session bundles use a
+separate process-local LRU. Prepared selected-lap comparisons have a bounded
+local cache and can optionally be shared through Upstash as compressed,
+bounded JSON. Upstash does not store full session bundles or session-wide raw
+telemetry.
+
+OpenF1 pacing, API counters, Python caches, preload jobs, and local AI response
+files are process-local performance aids. They are neither durable storage nor
+global rate limiting. Vercel files are ephemeral and instance-local. Render
+Free local files are not durable through service restarts. Use a managed store
+before promising durable data, globally coordinated limits, analytics, or
+shared authentication.
+
+AI responses are cached locally for up to 10 days, with at most 100 entries.
+The per-IP AI request limit is 10 per UTC day per process; it is not shared
+across instances and is not a durable abuse-prevention boundary.
+
+## HTTP endpoints
+
+- `GET /health` and `GET /healthz` return a cheap liveness response with status,
+  version, runtime, and filesystem scope. `GET /healthz?cache=1` additionally
+  checks optional Upstash reachability without returning credentials.
+- `GET /warmup` reports whether the runtime loads historical data on demand.
+- `GET /api/session-summary?year=2023&race=Monaco%20Grand%20Prix&session=Race`
+  returns normalized drivers and classified results with source labels.
+- `POST /api/preload-session` accepts JSON fields `year`, `race`, `session`,
+  and optional booleans `laps`, `telemetry`, `weather`, and `messages`; it
+  requests a preload and returns its current state.
+- `GET /api/preload-status` accepts `year`, `race`, `session` and the same
+  optional profile flags to read preload state.
+- `GET /service-worker.js` serves the PWA service worker at the root scope.
+
+These preload routes are mainly useful to the dashboard and operational
+checks. On Vercel, requests load data on demand; a background task is not
+expected to finish after the serverless response.
+
+## Tests and engineering checks
 
 ```bash
 python -m unittest discover -s tests -q
 python -m ruff check .
 ```
 
-The opt-in Playwright browser smoke test needs a running app and live OpenF1
-availability:
+The OpenF1 probe is an opt-in read-only engineering tool. It reports endpoint
+coverage, row/byte counts, sample rate, and timestamp alignment, without saving
+raw telemetry or provider response bodies:
+
+```bash
+python scripts/probe_openf1.py --year 2023 --event Monaco --session-type Race --skip-trace
+```
+
+The Playwright browser smoke test is opt-in because it needs a running app,
+Playwright browser binaries, and live OpenF1 availability:
 
 ```bash
 RUN_BROWSER_SMOKE=1 F1_ANALYZER_BASE_URL=http://127.0.0.1:8000 \
   python -m pytest tests/test_browser_smoke.py
 ```
 
+For Dash or CSS changes, inspect both desktop and narrow/mobile layouts.
+
 ## Hosting
 
-Both Vercel and Render are supported. For regularly used public traffic, a
-single persistent Render web service is the recommended profile: its single
-Gunicorn worker shares one process-local OpenF1 cache and request limiter
-across its threads, and can run background preloads. Render Free sleeps after
-inactivity and has ephemeral local files. Vercel is suitable for
-serverless-first hosting; its function-local caches and limiter are ephemeral
-and do not coordinate across instances.
+Both Vercel and Render are supported. Render is the recommended profile for
+regular public traffic: `render.yaml` runs one threaded Gunicorn worker so the
+process-local response cache and limiter are shared across request threads. It
+also enables background preloads and uses `/healthz` as its health check. The
+free plan sleeps after inactivity; use an always-on service for regular use.
 
-The root Flask WSGI app remains configured for Vercel with native path
-routing, Fluid Compute, and a 300-second function budget. Do not add a
-catch-all rewrite because it can return dashboard HTML for Dash asset paths.
-For Render, `render.yaml` keeps one threaded Gunicorn worker and checks
-`/healthz`. See [Vercel deployment](docs/DEPLOYMENT.md) and
-[Render deployment](docs/RENDER.md).
+Vercel is suitable for serverless-first traffic. Root `app.py` remains the
+Flask WSGI function, native Dash asset paths are preserved, Fluid Compute is
+enabled, and the function budget is 300 seconds. Do not add a catch-all rewrite:
+Dash requests assets from their native paths. Per-instance caches and rate
+limits are ephemeral and do not coordinate between functions.
+
+See the [Vercel guide](docs/DEPLOYMENT.md) and [Render guide](docs/RENDER.md)
+for deployment steps and release checks.
 
 ---
 

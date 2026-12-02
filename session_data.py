@@ -7,7 +7,7 @@ cached as bounded JSON data; telemetry is requested only for a selected lap.
 from __future__ import annotations
 
 from collections import OrderedDict, deque
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 import json
@@ -86,10 +86,6 @@ class SessionRef:
     circuit_info_url: str | None = None
     is_cancelled: bool = False
 
-    def as_dict(self) -> dict[str, Any]:
-        return asdict(self)
-
-
 @dataclass
 class SessionBundle:
     """Normalized data for one OpenF1 session.
@@ -153,17 +149,6 @@ def _number(value: Any) -> float | None:
         return result if math.isfinite(result) else None
     except (TypeError, ValueError):
         return None
-
-
-def _is_red_flag_event(event: dict[str, Any], text: str | None = None) -> bool:
-    """Match an actual red flag without treating CHEQUERED FLAG as one."""
-    flag = str(event.get("flag") or "").strip().casefold()
-    if flag in {"red", "red flag"}:
-        return True
-    message = text if text is not None else " ".join(
-        str(event.get(key) or "") for key in ("category", "message")
-    ).casefold()
-    return re.search(r"(?<![a-z])red\s+flag\b", message) is not None
 
 
 def _time_seconds(value: Any) -> float | None:

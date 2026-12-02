@@ -332,10 +332,3 @@ def prepare_selected_lap_comparison(
     if require_position and not (_has_position_data(comparison["tel1"]) and _has_position_data(comparison["tel2"])):
         raise ProviderError("Track-position samples are unavailable for one selected lap; speed telemetry remains usable.", kind="incomplete", endpoint="location")
     return comparison
-
-
-def get_selected_lap_cache_stats():
-    with _CACHE_LOCK:
-        local = {"currsize": len(_CACHE), "maxsize": _CACHE_MAXSIZE}
-    from shared_cache import get_stats
-    return {"local": local, "shared": get_stats()}

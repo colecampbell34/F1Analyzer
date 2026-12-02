@@ -174,8 +174,7 @@ body,
 }
 
 .btn-danger,
-.btn-success
-/* .feedback-fab selector temporarily disabled */ {
+.btn-success {
     background: var(--f1-red) !important;
     border-color: var(--f1-red) !important;
     box-shadow: none !important;

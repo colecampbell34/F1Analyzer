@@ -103,17 +103,6 @@ def _distinct_comparison_colors(primary, secondary):
     return primary, candidate
 
 
-def distinct_plot_colors(colors):
-    resolved = []
-    candidates = _SECONDARY_COLORS + _COLOR_PALETTE + ("#FFFFFF",)
-    for color in colors:
-        if not any(_colors_similar(color, existing) for existing in resolved):
-            resolved.append(color)
-        else:
-            resolved.append(next((candidate for candidate in candidates if not any(_colors_similar(candidate, existing) for existing in resolved)), "#FFFFFF"))
-    return resolved
-
-
 def resolve_team_color(team_name, session=None, raw_color=None, fallback_identifier=None):
     normalized = _normalize_color(raw_color)
     if normalized:
@@ -297,30 +286,6 @@ def ensure_preload_for_tab(params, active_tab):
     return get_preload_status_for_tab(params, active_tab)
 
 
-def get_preload_registry_snapshot():
-    with _PRELOAD_LOCK:
-        return [_job_view(key, job) for key, job in list(_PRELOAD_JOBS.items())[-_MAX_PRELOAD_JOBS:]]
-
-
-def get_cache_stats():
-    from session_data import provider_stats
-    from shared_cache import get_stats
-
-    try:
-        from telemetry_prep import get_selected_lap_cache_stats
-        selected_lap = get_selected_lap_cache_stats()
-    except Exception:
-        selected_lap = {}
-    return {
-        "cache_size_bytes": 0,
-        "session_cache": _load_bundle_cached.cache_info()._asdict(),
-        "summary_cache": _load_bundle_cached.cache_info()._asdict(),
-        "provider": provider_stats(),
-        "selected_lap_cache": selected_lap,
-        "shared_cache": get_stats(),
-    }
-
-
 def load_session_summary(year, race, session_name, include_laps=False):
     return load_session_with_preload(year, race, session_name, laps=bool(include_laps), telemetry=False, results=True)
 
@@ -453,14 +418,3 @@ def get_shared_data(params, laps=True, telemetry=False, weather=False, messages=
         str(params["driver1"]), str(params["driver2"]),
     )
     return session, params["driver1"], params["driver2"], *labels
-
-
-def session_summary_payload(year, race, session_name):
-    session = load_session_summary(year, race, session_name, include_laps=False)
-    return {
-        "year": session.ref.year, "race": session.ref.event_name,
-        "session": session.ref.session_name,
-        "drivers": get_driver_info(session),
-        "results": session.results[[column for column in ("abbreviation", "position", "team_name", "status", "source") if column in session.results]].to_dict("records"),
-        "quality": session.quality,
-    }

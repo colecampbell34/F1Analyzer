@@ -1094,16 +1094,6 @@ window.dash_clientside = Object.assign({}, window.dash_clientside, {
             }
             return window.dash_clientside.no_update;
         },
-
-
-
-        //         toggleFeedbackModal: function(open_clicks, mobile_open_clicks, cancel_clicks, refresh_data, is_open) {
-        //             const trigger = window.dash_clientside.callback_context.triggered[0].prop_id;
-        //             if (trigger === 'open-feedback-modal-btn.n_clicks' || trigger === 'mobile-open-feedback-modal-btn.n_clicks') return true;
-        //             if (trigger.includes('cancel-feedback-btn') || trigger.includes('feedback-refresh-store')) return false;
-        //             return is_open;
-        //         },
-
         renderAIState: function(history, index) {
             if (!history || history.length === 0) {
                 return ["", "Type a question and click 'Ask AI' or press Enter to get started.", 

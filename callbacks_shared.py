@@ -205,13 +205,3 @@ def _timed_callback(name, **fields):
                 f"[timing] callback={name} trigger={trigger} ms={elapsed_ms:.1f}"
                 f"{(' ' + field_text) if field_text else ''}"
             )
-        try:
-            from perf_monitor import record_callback_timing
-            record_callback_timing(
-                name,
-                elapsed_ms,
-                fields=fields,
-                trigger=getattr(dash.ctx, 'triggered_id', None)
-            )
-        except Exception:
-            pass
