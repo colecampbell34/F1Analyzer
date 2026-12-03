@@ -778,7 +778,7 @@ def _build_driver_radar(driver1, driver2, c1, c2, tel1, tel2, circuit_corners=No
                 tickfont=dict(size=13),
                 gridcolor='#333',
             ),
-            angularaxis=dict(tickfont=dict(size=19)),
+            angularaxis=dict(showgrid=False, tickfont=dict(size=19)),
             bgcolor='rgba(0,0,0,0)'
         ),
         showlegend=True,
