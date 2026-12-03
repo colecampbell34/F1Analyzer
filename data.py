@@ -265,7 +265,10 @@ def get_preload_kwargs_for_tab(active_tab):
     return {
         "tab-telemetry": {"laps": True, "telemetry": True},
         "tab-trackmap": {"laps": True, "telemetry": True, "circuit": True},
-        "tab-strategy": {"laps": True, "weather": True, "strategy": True},
+        # Strategy and Race story consume the same expanded session bundle.
+        # Keeping the profiles identical lets either tab use one completed
+        # preload instead of issuing a second request for race context.
+        "tab-strategy": {"laps": True, "weather": True, "strategy": True, "race_context": True},
         "tab-racepace": {"laps": True, "weather": True, "strategy": True, "race_context": True},
     }.get(active_tab, {"laps": True})
 
@@ -281,8 +284,21 @@ def ensure_preload_for_tab(params, active_tab):
         return {"status": "idle", "mode": "on-demand" if is_serverless() else "background"}
     kwargs = get_preload_kwargs_for_tab(active_tab)
     current = get_preload_status(params["year"], params["race"], params["session_type"], **kwargs)
-    if background_preload_enabled() and current.get("status") == "idle":
-        preload_session(params["year"], params["race"], params["session_type"], **kwargs)
+    if background_preload_enabled():
+        if current.get("status") == "idle":
+            preload_session(params["year"], params["race"], params["session_type"], **kwargs)
+        elif current.get("status") == "ready" and active_tab in {"tab-trackmap", "tab-telemetry"}:
+            # Once the active, user-facing view is warm, fetch the shared
+            # Strategy/Race story bundle in the worker pool. This never holds
+            # up the active tab, and both later tabs can reuse the same key.
+            upcoming_kwargs = get_preload_kwargs_for_tab("tab-racepace")
+            upcoming_status = get_preload_status(
+                params["year"], params["race"], params["session_type"], **upcoming_kwargs
+            )
+            if upcoming_status.get("status") == "idle":
+                preload_session(
+                    params["year"], params["race"], params["session_type"], **upcoming_kwargs
+                )
     return get_preload_status_for_tab(params, active_tab)
 
 

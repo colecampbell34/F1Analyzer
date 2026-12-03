@@ -546,7 +546,7 @@ content = html.Main([
         ], style=TAB_STYLE, selected_style=TAB_SELECTED_STYLE),
 
         dcc.Tab(id='tab-racepace-control', label=_tab_label(
-            'Race & Pace',
+            'Race story',
             "Race & Pace combines the selected drivers' race gap and position with field-wide representative pace. Pit decisions are summarized as context rather than a standalone stop-time chart.",
             'intermediate'
         ), value='tab-racepace', children=[
