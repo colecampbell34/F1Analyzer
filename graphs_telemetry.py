@@ -109,7 +109,7 @@ def _build_telemetry_fig(fast_data, slow_data, driver1_delta_data=None, driver2_
     slow_tel['Distance'] = _distance_on_common_axis(slow_tel['Distance'], common_distance)
 
     fig = make_subplots(
-        rows=4, cols=1, shared_xaxes=True, vertical_spacing=0.035,
+        rows=4, cols=1, shared_xaxes=False, vertical_spacing=0.035,
         specs=[
             [{"secondary_y": False}], [{"secondary_y": False}],
             [{"secondary_y": True}], [{"secondary_y": False}],
@@ -183,28 +183,34 @@ def _build_telemetry_fig(fast_data, slow_data, driver1_delta_data=None, driver2_
         font=dict(size=10, color='#ff7777')
     )
 
+    fast_time = pd.to_timedelta(fast_tel['Time'], errors='coerce').dt.total_seconds().to_numpy(dtype=float)
+    slow_time = pd.to_timedelta(slow_tel['Time'], errors='coerce').dt.total_seconds().to_numpy(dtype=float)
+
+    # The lower panels can switch to each driver's elapsed lap time during
+    # replay. Keep their original distance x values on the trace and carry the
+    # matching time samples in customdata for the clientside mode switch.
     # Row 2: Speed
-    fig.add_trace(go.Scatter(x=fast_tel['Distance'], y=fast_tel['Speed'], mode='lines', name=f'{fast_driver} Speed',
+    fig.add_trace(go.Scatter(x=fast_tel['Distance'], y=fast_tel['Speed'], customdata=fast_time, mode='lines', name=f'{fast_driver} Speed',
                              line=dict(color=fast_c, width=2), showlegend=False), row=2, col=1)
-    fig.add_trace(go.Scatter(x=slow_tel['Distance'], y=slow_tel['Speed'], mode='lines', name=f'{slow_driver} Speed',
+    fig.add_trace(go.Scatter(x=slow_tel['Distance'], y=slow_tel['Speed'], customdata=slow_time, mode='lines', name=f'{slow_driver} Speed',
                              line=dict(color=slow_c, width=2), showlegend=False), row=2, col=1)
 
     # Row 3: Throttle and Brake
     fig.add_trace(
-        go.Scatter(x=fast_tel['Distance'], y=fast_tel['Throttle'], mode='lines', name=f'{fast_driver} Throttle',
+        go.Scatter(x=fast_tel['Distance'], y=fast_tel['Throttle'], customdata=fast_time, mode='lines', name=f'{fast_driver} Throttle',
                    line=dict(color=fast_c, dash='solid'), showlegend=False), row=3, col=1, secondary_y=False)
     fig.add_trace(
-        go.Scatter(x=slow_tel['Distance'], y=slow_tel['Throttle'], mode='lines', name=f'{slow_driver} Throttle',
+        go.Scatter(x=slow_tel['Distance'], y=slow_tel['Throttle'], customdata=slow_time, mode='lines', name=f'{slow_driver} Throttle',
                    line=dict(color=slow_c, dash='solid'), showlegend=False), row=3, col=1, secondary_y=False)
-    fig.add_trace(go.Scatter(x=fast_tel['Distance'], y=fast_tel['Brake'], mode='lines', name=f'{fast_driver} Brake',
+    fig.add_trace(go.Scatter(x=fast_tel['Distance'], y=fast_tel['Brake'], customdata=fast_time, mode='lines', name=f'{fast_driver} Brake',
                              line=dict(color=fast_c, dash='dot'), opacity=0.7, showlegend=False), row=3, col=1, secondary_y=True)
-    fig.add_trace(go.Scatter(x=slow_tel['Distance'], y=slow_tel['Brake'], mode='lines', name=f'{slow_driver} Brake',
+    fig.add_trace(go.Scatter(x=slow_tel['Distance'], y=slow_tel['Brake'], customdata=slow_time, mode='lines', name=f'{slow_driver} Brake',
                              line=dict(color=slow_c, dash='dot'), opacity=0.7, showlegend=False), row=3, col=1, secondary_y=True)
 
     # Row 4: Gear
-    fig.add_trace(go.Scatter(x=fast_tel['Distance'], y=fast_tel['nGear'], mode='lines', name=f'{fast_driver} Gear',
+    fig.add_trace(go.Scatter(x=fast_tel['Distance'], y=fast_tel['nGear'], customdata=fast_time, mode='lines', name=f'{fast_driver} Gear',
                              line=dict(color=fast_c, width=2), showlegend=False), row=4, col=1)
-    fig.add_trace(go.Scatter(x=slow_tel['Distance'], y=slow_tel['nGear'], mode='lines', name=f'{slow_driver} Gear',
+    fig.add_trace(go.Scatter(x=slow_tel['Distance'], y=slow_tel['nGear'], customdata=slow_time, mode='lines', name=f'{slow_driver} Gear',
                              line=dict(color=slow_c, width=2), showlegend=False), row=4, col=1)
 
     _add_driver_legend_entries(fig, [(fast_driver, fast_c), (slow_driver, slow_c)], row=2, col=1)
@@ -232,6 +238,14 @@ def _build_telemetry_fig(fast_data, slow_data, driver1_delta_data=None, driver2_
     fig.update_yaxes(title_text="Brake", row=3, col=1, secondary_y=True, showgrid=False)
     fig.update_yaxes(title_text="Gear", row=4, col=1, tickvals=[1, 2, 3, 4, 5, 6, 7, 8])
     fig.update_xaxes(range=[0, common_distance], autorange=False)
+    # Keep the distance-aligned default view zoomed and panned together. During
+    # replay, the client unlinks the lower panels and matches them to elapsed
+    # time while the upper delta panel retains this independent distance axis.
+    for row in (2, 3, 4):
+        fig.update_xaxes(matches='x', row=row, col=1)
+    fig.update_xaxes(showticklabels=False, row=1, col=1)
+    fig.update_xaxes(showticklabels=False, row=2, col=1)
+    fig.update_xaxes(showticklabels=False, row=3, col=1)
     fig.update_xaxes(title_text="Derived distance (m)", row=4, col=1)
 
     return fig

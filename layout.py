@@ -281,13 +281,18 @@ telemetry_controls = html.Div([
     ]),
     dbc.Row([
         dbc.Col([
-            dbc.Button("Play Lap", id='play-lap-btn', color='secondary', size='sm', n_clicks=0,
-                       title='Play the selected two-driver lap replay',
+            dbc.Button("Start Lap Replay", id='play-lap-btn', color='secondary', size='sm', n_clicks=0,
+                       title='Enter replay mode and play the selected two-driver laps',
                        style={'fontWeight': 'bold', 'width': '100%'})
         ], md=2, xs=6, style={'display': 'flex', 'alignItems': 'center', 'marginTop': '0.35rem'}),
         dbc.Col([
             dbc.Button("Pause", id='pause-resume-lap-btn', color='secondary', outline=True, size='sm', n_clicks=0,
-                       title='Pause or resume replay',
+                       title='Pause or resume lap replay', disabled=True,
+                       style={'fontWeight': 'bold', 'width': '100%'})
+        ], md=2, xs=6, style={'display': 'flex', 'alignItems': 'center', 'marginTop': '0.35rem'}),
+        dbc.Col([
+            dbc.Button("Exit Lap Replay", id='exit-lap-replay-btn', color='secondary', outline=True, size='sm', n_clicks=0,
+                       title='Exit replay mode and return to distance comparison', disabled=True,
                        style={'fontWeight': 'bold', 'width': '100%'})
         ], md=2, xs=6, style={'display': 'flex', 'alignItems': 'center', 'marginTop': '0.35rem'}),
         dbc.Col([

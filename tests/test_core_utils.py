@@ -318,7 +318,7 @@ class TestNormalizedDashboardWorkflows(unittest.TestCase):
         self.assertIn("Click Load analysis", warning)
         self.assertEqual(style, {})
 
-    def test_telemetry_graph_aligns_delta_and_channels_on_reference_distance(self):
+    def test_telemetry_graph_keeps_delta_distance_axis_and_carries_replay_time(self):
         progress = np.linspace(0.0, 1.0, 12)
 
         def trace(distance_span, duration):
@@ -347,11 +347,16 @@ class TestNormalizedDashboardWorkflows(unittest.TestCase):
         np.testing.assert_allclose(speed_traces[0].x, speed_traces[1].x)
         self.assertAlmostEqual(float(speed_traces[0].x[0]), 0.0)
         self.assertAlmostEqual(float(speed_traces[0].x[-1]), 4000.0)
+        np.testing.assert_allclose(speed_traces[0].customdata, progress * 74.679)
+        np.testing.assert_allclose(speed_traces[1].customdata, progress * 74.743)
         self.assertEqual(figure.layout.xaxis4.title.text, "Derived distance (m)")
         for axis_name in ("xaxis", "xaxis2", "xaxis3", "xaxis4"):
             axis = getattr(figure.layout, axis_name)
             self.assertEqual(list(axis.range), [0, 4000])
             self.assertFalse(axis.autorange)
+        self.assertEqual(figure.layout.xaxis2.matches, "x")
+        self.assertEqual(figure.layout.xaxis3.matches, "x")
+        self.assertEqual(figure.layout.xaxis4.matches, "x")
         delta_traces = [item for item in figure.data if item.name in ("HAM ahead", "HAM behind")]
         delta_x = np.concatenate([np.asarray(item.x, dtype=float) for item in delta_traces])
         self.assertAlmostEqual(float(np.nanmin(delta_x)), 0.0)

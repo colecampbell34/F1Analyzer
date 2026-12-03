@@ -7,6 +7,7 @@
 (function() {
     const state = {
         running: false,
+        replayMode: false,
         frameId: null,
         miniStore: null,
         ggStore: null,
@@ -25,7 +26,8 @@
         mapTrackSource: null,
         mapTrackPath: null,
         mapHiddenElements: [],
-        mapParentPosition: null
+        mapParentPosition: null,
+        distanceAxisValues: null
     };
 
     const plotly = function() {
@@ -59,28 +61,134 @@
         return values[index - 1] + ratio * (values[index] - values[index - 1]);
     };
     const positionAt = function(series, time) {
-        return [interpolate(series, time, 'x'), interpolate(series, time, 'y')];
-    };
-    const trackPositionAt = function(miniStore, progress) {
-        const track = miniStore && miniStore.track;
-        const values = track && track.progress;
-        const xs = track && track.x;
-        const ys = track && track.y;
-        if (!values || values.length < 2 || values.length !== xs.length || values.length !== ys.length) return null;
-        const target = Math.max(values[0], Math.min(values[values.length - 1], progress));
-        const index = binarySearch(values, target);
-        if (index <= 0) return [xs[0], ys[0]];
-        if (index >= values.length) return [xs[xs.length - 1], ys[ys.length - 1]];
-        const span = Math.max(1e-9, values[index] - values[index - 1]);
-        const ratio = (target - values[index - 1]) / span;
+        const times = series.t || [];
+        const xs = series.x || [];
+        const ys = series.y || [];
+        if (!times.length || times.length !== xs.length || times.length !== ys.length) return [0, 0];
+        if (time <= times[0]) return [xs[0], ys[0]];
+        if (time >= times[times.length - 1]) return [xs[xs.length - 1], ys[ys.length - 1]];
+        const index = binarySearch(times, time);
+        const start = index - 1;
+        const span = times[index] - times[start];
+        if (span > 0.75) {
+            // Location is only merged to car telemetry within 750 ms. Hold the
+            // nearest observed point across larger gaps rather than inventing
+            // a path through an interval with no position samples.
+            const nearest = time - times[start] <= times[index] - time ? start : index;
+            return [xs[nearest], ys[nearest]];
+        }
+        const ratio = (time - times[start]) / Math.max(1e-6, span);
         return [
-            xs[index - 1] + ratio * (xs[index] - xs[index - 1]),
-            ys[index - 1] + ratio * (ys[index] - ys[index - 1])
+            xs[start] + ratio * (xs[index] - xs[start]),
+            ys[start] + ratio * (ys[index] - ys[start])
         ];
     };
-    const replayPositionAt = function(miniStore, series, time) {
-        const trackPosition = trackPositionAt(miniStore, interpolate(series, time, 'dist'));
-        return trackPosition || positionAt(series, time);
+    const replayPositionAt = function(_miniStore, series, time) {
+        // Each driver must follow their own observed location trace. The
+        // shared track path is only the map backdrop; projecting both cars
+        // onto Driver 1's path makes the comparison look spatially false.
+        return positionAt(series, time);
+    };
+    const timeAtProgress = function(series, progress) {
+        const times = series.t || [];
+        const values = series.dist || [];
+        if (!times.length || times.length !== values.length) return 0;
+        if (progress <= values[0]) return times[0];
+        if (progress >= values[values.length - 1]) return times[times.length - 1];
+        const index = binarySearch(values, progress);
+        if (index <= 0) return times[0];
+        if (index >= values.length) return times[times.length - 1];
+        const ratio = (progress - values[index - 1]) / Math.max(1e-9, values[index] - values[index - 1]);
+        return times[index - 1] + ratio * (times[index] - times[index - 1]);
+    };
+    const setTelemetryReplayMode = function(enabled, total) {
+        const pObj = plotly();
+        const graph = plot('speed-graph');
+        if (!pObj || !graph || !graph.data || graph.data.length < 10 || !graph.layout) {
+            state.replayMode = Boolean(enabled);
+            return;
+        }
+        // Plotly 6 may keep Dash's original data encoded with bdata on
+        // graph.data. Its expanded, render-ready arrays live in _fullData.
+        const traces = graph._fullData || graph.data;
+        const channelIndexes = [2, 3, 4, 5, 6, 7, 8, 9];
+        if (enabled) {
+            if (!state.distanceAxisValues) {
+                state.distanceAxisValues = channelIndexes.map(function(index) {
+                    return Array.from(traces[index].x || []);
+                });
+            }
+            const timeValues = channelIndexes.map(function(index) {
+                const trace = traces[index];
+                const supplied = Array.from(trace.customdata || []);
+                if (supplied.length === (trace.x || []).length && supplied.some(Number.isFinite)) {
+                    return supplied;
+                }
+                const name = String(trace.name || '');
+                const series = state.miniStore && [state.miniStore.d1, state.miniStore.d2].find(function(item) {
+                    return item && name.startsWith(item.name);
+                });
+                const distanceRange = (graph.layout.xaxis && graph.layout.xaxis.range) || [0, 1];
+                const commonDistance = Math.max(1e-6, distanceRange[1] - distanceRange[0]);
+                return Array.from(trace.x || []).map(function(distance) {
+                    return series ? timeAtProgress(series, (distance - distanceRange[0]) / commonDistance) : NaN;
+                });
+            });
+            if (timeValues.some(function(values, index) {
+                return !values.length || values.length !== (traces[channelIndexes[index]].x || []).length;
+            })) return;
+            pObj.restyle(graph, {x: timeValues}, channelIndexes);
+            pObj.relayout(graph, {
+                'xaxis.showticklabels': true,
+                'xaxis.title.text': null,
+                'xaxis.ticksuffix': 'm',
+                'xaxis2.matches': null,
+                'xaxis2.range': [0, total],
+                'xaxis2.autorange': false,
+                'xaxis2.showticklabels': false,
+                'xaxis3.matches': 'x2',
+                'xaxis3.range': [0, total],
+                'xaxis3.autorange': false,
+                'xaxis3.showticklabels': false,
+                'xaxis4.matches': 'x2',
+                'xaxis4.range': [0, total],
+                'xaxis4.autorange': false,
+                'xaxis4.showticklabels': true,
+                'xaxis4.title.text': 'Elapsed lap time (s)'
+            });
+            state.replayMode = true;
+            return;
+        }
+        if (state.distanceAxisValues) {
+            pObj.restyle(graph, {x: state.distanceAxisValues}, channelIndexes);
+        }
+        const distanceRange = (graph.layout.xaxis && graph.layout.xaxis.range) || [0, 1];
+        const shapes = (graph.layout.shapes || []).filter(function(shape) {
+            return shape.name !== 'playback-cursor'
+                && shape.name !== 'playback-cursor-distance'
+                && shape.name !== 'playback-cursor-time';
+        });
+        pObj.relayout(graph, {
+            shapes: shapes,
+            'xaxis.showticklabels': false,
+            'xaxis.title.text': null,
+            'xaxis.ticksuffix': null,
+            'xaxis2.matches': 'x',
+            'xaxis2.range': distanceRange,
+            'xaxis2.autorange': false,
+            'xaxis2.showticklabels': false,
+            'xaxis3.matches': 'x',
+            'xaxis3.range': distanceRange,
+            'xaxis3.autorange': false,
+            'xaxis3.showticklabels': false,
+            'xaxis4.matches': 'x',
+            'xaxis4.range': distanceRange,
+            'xaxis4.autorange': false,
+            'xaxis4.showticklabels': true,
+            'xaxis4.title.text': 'Derived distance (m)'
+        });
+        state.replayMode = false;
+        state.distanceAxisValues = null;
     };
     const advanceReplayClock = function(now) {
         if (state.clockOriginMs === null) {
@@ -98,6 +206,25 @@
         const pauseButton = document.getElementById('pause-resume-lap-btn');
         if (timeLabel) timeLabel.textContent = `Lap Time: ${state.t.toFixed(2)}s / ${state.total.toFixed(2)}s`;
         if (pauseButton) pauseButton.textContent = state.running ? 'Pause' : (state.t >= state.total ? 'Replay' : 'Resume');
+    };
+    const setReplayControls = function(inReplay, running) {
+        const startButton = document.getElementById('play-lap-btn');
+        const pauseButton = document.getElementById('pause-resume-lap-btn');
+        const exitButton = document.getElementById('exit-lap-replay-btn');
+        if (startButton) startButton.disabled = inReplay;
+        if (pauseButton) {
+            pauseButton.disabled = !inReplay;
+            pauseButton.textContent = running ? 'Pause' : (state.t >= state.total && inReplay ? 'Replay' : 'Resume');
+        }
+        if (exitButton) exitButton.disabled = !inReplay;
+        const setProps = window.dash_clientside && window.dash_clientside.set_props;
+        if (setProps) {
+            setProps('play-lap-btn', {disabled: inReplay});
+            setProps('pause-resume-lap-btn', {disabled: !inReplay, children: pauseButton ? pauseButton.textContent : 'Pause'});
+            setProps('exit-lap-replay-btn', {disabled: !inReplay});
+            setProps('d1-lap-dropdown', {disabled: inReplay});
+            setProps('d2-lap-dropdown', {disabled: inReplay});
+        }
     };
     const shouldFollowCars = function() {
         const toggle = document.querySelector('#mini-map-follow-toggle input[type="checkbox"]');
@@ -279,6 +406,19 @@
         updateMapCamera(rawP1, rawP2, now);
         drawReplayMap(mini, rawP1, rawP2);
     };
+    const showHoverPositions = function(miniStore, first, second) {
+        const mini = plot('mini-track-map');
+        if (!mini || !miniStore || !miniStore.track) return;
+        state.miniStore = miniStore;
+        if (state.mapTrackSource !== miniStore.track) {
+            state.trackBounds = null;
+            state.camera = null;
+        }
+        updateMapCamera(first, second, performance.now());
+        // Hover keeps the full circuit in view; Follow cars applies to replay.
+        state.camera = {...state.trackBounds};
+        drawReplayMap(mini, first, second);
+    };
     const updateGG = function(pObj) {
         const diagram = plot('gg-diagram');
         if (!diagram || !diagram.data || !state.ggStore) return;
@@ -318,6 +458,16 @@
     const updateSpeedCursor = function(pObj) {
         const graph = plot('speed-graph');
         if (!graph || !graph.layout || !state.miniStore) return;
+        if (state.replayMode) {
+            const shapes = (graph.layout.shapes || []).filter(function(shape) {
+                return shape.name !== 'playback-cursor'
+                    && shape.name !== 'playback-cursor-distance'
+                    && shape.name !== 'playback-cursor-time';
+            });
+            shapes.push({type: 'line', name: 'playback-cursor', xref: 'x2', yref: 'paper', x0: state.t, x1: state.t, y0: 0, y1: 0.81, line: {color: '#bbbbbb', width: 1.5, dash: 'dot'}});
+            pObj.relayout(graph, {shapes: shapes});
+            return;
+        }
         const delta = state.miniStore.delta || {};
         const reference = delta.reference === 'd1' ? state.miniStore.d1 : state.miniStore.d2;
         const distance = interpolate(reference, Math.min(state.t, reference.lap_s || state.t), 'dist') * (reference.dist_max || 1);
@@ -356,6 +506,7 @@
             state.running = false;
             state.frameId = null;
             state.clockOriginMs = null;
+            setReplayControls(true, false);
             updateText();
             return;
         }
@@ -371,7 +522,10 @@
         );
         if (!state.total) return false;
         if (restart || state.t >= state.total) state.t = 0;
+        setTelemetryReplayMode(true, state.total);
+        state.replayMode = true;
         state.running = true;
+        setReplayControls(true, true);
         state.clockOriginMs = performance.now();
         state.clockOriginT = state.t;
         state.lastAuxiliaryFrame = 0;
@@ -388,7 +542,18 @@
     };
     window.f1AnalyzerPlayback = {
         isRunning: function() { return state.running; },
+        isReplayMode: function() { return state.replayMode; },
         deactivateMapOverlay: deactivateReplayMap,
+        showHoverPositions: showHoverPositions,
+        positionsAtProgress: function(miniStore, progress) {
+            if (!miniStore || !miniStore.d1 || !miniStore.d2) return null;
+            const d1Time = timeAtProgress(miniStore.d1, progress);
+            const d2Time = timeAtProgress(miniStore.d2, progress);
+            return {
+                d1: {time: d1Time, position: positionAt(miniStore.d1, d1Time)},
+                d2: {time: d2Time, position: positionAt(miniStore.d2, d2Time)}
+            };
+        },
         start: function(miniStore, ggStore) { return play(miniStore, ggStore, true); },
         toggle: function(miniStore, ggStore) {
             if (state.running) {
@@ -397,6 +562,7 @@
                 state.clockOriginMs = null;
                 if (state.frameId !== null) window.cancelAnimationFrame(state.frameId);
                 state.frameId = null;
+                setReplayControls(true, false);
                 updateText();
                 return true;
             }
@@ -407,7 +573,26 @@
             state.clockOriginMs = null;
             if (state.frameId !== null) window.cancelAnimationFrame(state.frameId);
             state.frameId = null;
+            const miniStore = state.miniStore;
+            setTelemetryReplayMode(false, state.total);
             deactivateReplayMap();
+            if (miniStore && miniStore.d1 && miniStore.d2) {
+                const mini = plot('mini-track-map');
+                const pObj = plotly();
+                if (mini && pObj) {
+                    const mounted = mini.data ? mini : mini.querySelector('.js-plotly-plot');
+                    if (mounted && mounted.data) {
+                        pObj.restyle(mounted, {
+                            x: [[miniStore.d1.x[0]], [miniStore.d2.x[0]]],
+                            y: [[miniStore.d1.y[0]], [miniStore.d2.y[0]]]
+                        }, [1, 2]);
+                    }
+                }
+            }
+            state.t = 0;
+            setReplayControls(false, false);
+            const dash = document.getElementById('live-telemetry-dashboard');
+            if (dash) dash.style.display = 'none';
             updateText();
         }
     };
@@ -586,352 +771,76 @@ window.dash_clientside = Object.assign({}, window.dash_clientside, {
 
         updateMiniMap: function(hoverData, miniStore, fig, playbackDisabled) {
             const dash = document.getElementById('live-telemetry-dashboard');
-            if (playbackDisabled === false || (window.f1AnalyzerPlayback && window.f1AnalyzerPlayback.isRunning())) {
+            const replayMode = window.f1AnalyzerPlayback && window.f1AnalyzerPlayback.isReplayMode();
+            if (!replayMode && dash) dash.style.display = 'none';
+            if (playbackDisabled === false || replayMode) {
                 return window.dash_clientside.no_update;
             }
-            if (window.f1AnalyzerPlayback && window.f1AnalyzerPlayback.deactivateMapOverlay) {
-                window.f1AnalyzerPlayback.deactivateMapOverlay();
-            }
+            // Hover outside replay only moves the map markers. Live values
+            // and the gap card are reserved for an active replay.
             if (!hoverData || !miniStore || !fig || !hoverData.points || hoverData.points.length === 0) {
-                if (dash) dash.style.display = 'none';
+                if (window.f1AnalyzerPlayback && window.f1AnalyzerPlayback.deactivateMapOverlay) {
+                    window.f1AnalyzerPlayback.deactivateMapOverlay();
+                }
                 return window.dash_clientside.no_update;
             }
-            const hoverDist = hoverData.points[0].x;
+            const hoverPoint = hoverData.points.find(point =>
+                point.x !== null && point.x !== undefined && Number.isFinite(Number(point.x))
+            );
+            const hoverDist = hoverPoint && Number(hoverPoint.x);
             if (hoverDist === null || hoverDist === undefined) {
-                if (dash) dash.style.display = 'none';
+                if (window.f1AnalyzerPlayback && window.f1AnalyzerPlayback.deactivateMapOverlay) {
+                    window.f1AnalyzerPlayback.deactivateMapOverlay();
+                }
                 return window.dash_clientside.no_update;
             }
 
             const d1 = miniStore.d1 || {};
             const d2 = miniStore.d2 || {};
 
-            const getTimeAtDistance = function(series, distanceMeters) {
-                const dist = series.dist || [], times = series.t || [];
-                if (dist.length < 2 || dist.length !== times.length) return 0;
-                const target = distanceMeters / Math.max(1e-6, (series.dist_max || 1));
-                if (target <= dist[0]) return times[0];
-                if (target >= dist[dist.length - 1]) return times[times.length - 1];
-                let low = 0, high = dist.length - 1;
-                while (low <= high) {
-                    const mid = (low + high) >>> 1;
-                    if (dist[mid] < target) low = mid + 1;
-                    else if (dist[mid] > target) high = mid - 1;
-                    else return times[mid];
-                }
-                const ratio = (target - dist[low - 1]) / Math.max(1e-6, (dist[low] - dist[low - 1]));
-                return times[low - 1] + ratio * (times[low] - times[low - 1]);
-            };
-
             const refSeries = (miniStore.delta && miniStore.delta.reference === 'd1') ? d1 : d2;
-            const tSec = getTimeAtDistance(refSeries, hoverDist);
             const hoverProgress = Math.max(0, Math.min(1, hoverDist / Math.max(1e-6, refSeries.dist_max || 1)));
-
-            const interpXY = function(series, t) {
-                const ts = series.t || [], xs = series.x || [], ys = series.y || [];
-                if (!ts.length) return null;
-                if (t <= ts[0]) return [xs[0], ys[0]];
-                if (t >= ts[ts.length - 1]) return [xs[ts.length - 1], ys[ts.length - 1]];
-                let low = 0, high = ts.length - 1;
-                while (low <= high) {
-                    const mid = (low + high) >>> 1;
-                    if (ts[mid] < t) low = mid + 1;
-                    else if (ts[mid] > t) high = mid - 1;
-                    else return [xs[mid], ys[mid]];
-                }
-                const ratio = (t - ts[low - 1]) / Math.max(1e-6, (ts[low] - ts[low - 1]));
-                return [
-                    xs[low - 1] + ratio * (xs[low] - xs[low - 1]),
-                    ys[low - 1] + ratio * (ys[low] - ys[low - 1])
-                ];
-            };
-
-            const interpTrack = function(progress) {
-                const track = miniStore.track || {};
-                const values = track.progress || [], xs = track.x || [], ys = track.y || [];
-                if (values.length < 2 || values.length !== xs.length || values.length !== ys.length) return null;
-                const target = Math.max(values[0], Math.min(values[values.length - 1], progress));
-                let low = 0, high = values.length - 1;
-                while (low <= high) {
-                    const mid = (low + high) >>> 1;
-                    if (values[mid] < target) low = mid + 1;
-                    else if (values[mid] > target) high = mid - 1;
-                    else return [xs[mid], ys[mid]];
-                }
-                const i = Math.max(1, Math.min(values.length - 1, low));
-                const ratio = (target - values[i - 1]) / Math.max(1e-9, values[i] - values[i - 1]);
-                return [xs[i - 1] + ratio * (xs[i] - xs[i - 1]), ys[i - 1] + ratio * (ys[i] - ys[i - 1])];
-            };
-
-            const interpProgress = function(series, time) {
-                const times = series.t || [], values = series.dist || [];
-                if (!times.length || times.length !== values.length) return 0;
-                if (time <= times[0]) return values[0];
-                if (time >= times[times.length - 1]) return values[values.length - 1];
-                let low = 0, high = times.length - 1;
-                while (low <= high) {
-                    const mid = (low + high) >>> 1;
-                    if (times[mid] < time) low = mid + 1;
-                    else if (times[mid] > time) high = mid - 1;
-                    else return values[mid];
-                }
-                const ratio = (time - times[low - 1]) / Math.max(1e-6, times[low] - times[low - 1]);
-                return values[low - 1] + ratio * (values[low] - values[low - 1]);
-            };
-            
-            // Update Live Dashboard during hover (always responsive)
-            window.dash_clientside.clientside.updateLiveDashboard(tSec, miniStore, true, hoverProgress);
-
-            const p1 = interpTrack(interpProgress(d1, tSec)) || interpXY(d1, tSec);
-            const p2 = interpTrack(interpProgress(d2, tSec)) || interpXY(d2, tSec);
-            if (!p1 || !p2) return window.dash_clientside.no_update;
-
-            // Keep hover light as well: Plotly can move the two mounted marker
-            // traces without Dash serialising a fresh mini-map figure.
-            let mountedMiniMap = document.getElementById('mini-track-map');
-            const hoverPlotly = (window.Plotly || (typeof Plotly !== 'undefined' ? Plotly : null));
-            if (mountedMiniMap && hoverPlotly) {
-                if (!mountedMiniMap.data) mountedMiniMap = mountedMiniMap.querySelector('.js-plotly-plot') || mountedMiniMap;
-                if (mountedMiniMap && mountedMiniMap.data) {
-                    hoverPlotly.restyle(mountedMiniMap, {
-                        x: [[p1[0]], [p2[0]]], y: [[p1[1]], [p2[1]]],
-                        hovertemplate: [
-                            `<b>${d1.name || 'Driver 1'}</b><br>t=${tSec.toFixed(2)}s<extra></extra>`,
-                            `<b>${d2.name || 'Driver 2'}</b><br>t=${tSec.toFixed(2)}s<extra></extra>`
-                        ]
-                    }, [1, 2]);
-                    return window.dash_clientside.no_update;
-                }
+            const playback = window.f1AnalyzerPlayback;
+            const positions = playback && playback.positionsAtProgress(miniStore, hoverProgress);
+            if (!positions) return window.dash_clientside.no_update;
+            if (playback.showHoverPositions) {
+                playback.showHoverPositions(miniStore, positions.d1.position, positions.d2.position);
             }
-
-            const baseData = (fig.data || []).filter(
-                tr => !(tr && (tr.meta === 'hover' || tr.meta === 'playback-marker' || tr.meta === 'driver-marker'))
-            );
-
-            baseData.push({
-                type: 'scatter',
-                mode: 'markers',
-                x: [p1[0]],
-                y: [p1[1]],
-                marker: {
-                    color: d1.color || '#ff0000',
-                    size: 11,
-                    symbol: 'circle',
-                    line: {color: 'white', width: 1.5}
-                },
-                name: d1.name || 'Driver 1',
-                showlegend: false,
-                hovertemplate: `<b>${d1.name || 'Driver 1'}</b><br>t=${tSec.toFixed(2)}s<extra></extra>`,
-                meta: 'driver-marker'
-            });
-
-            baseData.push({
-                type: 'scatter',
-                mode: 'markers',
-                x: [p2[0]],
-                y: [p2[1]],
-                marker: {
-                    color: d2.color || '#00ffff',
-                    size: 11,
-                    symbol: 'circle',
-                    line: {color: 'white', width: 1.5}
-                },
-                name: d2.name || 'Driver 2',
-                showlegend: false,
-                hovertemplate: `<b>${d2.name || 'Driver 2'}</b><br>t=${tSec.toFixed(2)}s<extra></extra>`,
-                meta: 'driver-marker'
-            });
-
-            // Preserve layout to prevent flicker from re-render
-            const layout = fig.layout || {};
-            return {data: baseData, layout: layout};
+            return window.dash_clientside.no_update;
         },
 
-        handlePlaybackAnimation: function(playClicks, toggleClicks, nIntervals, miniStore, ggStore, miniFig, ggFig, speedFig, intervalDisabled, playbackStore) {
-            if (!miniStore || !miniStore.d1 || !miniStore.d2) {
-                return [window.dash_clientside.no_update, window.dash_clientside.no_update, window.dash_clientside.no_update, true, 0, 'Pause', 'Lap Time: 0.00s / 0.00s', {'t': 0, 'total': 0, 'lastUpdate': 0}];
+        handlePlaybackAnimation: function(playClicks, toggleClicks, exitClicks, nIntervals, miniStore, ggStore) {
+            const noUpdate = window.dash_clientside.no_update;
+            const triggered = window.dash_clientside.callback_context.triggered || [];
+            const trigger = triggered.length ? triggered[0].prop_id : '';
+            const playback = window.f1AnalyzerPlayback;
+            if (!playback) {
+                return [noUpdate, noUpdate, noUpdate, true, 0, 'Pause', noUpdate,
+                    noUpdate, false, true, true, false, false];
             }
-            const playbackTrigger = window.dash_clientside.callback_context.triggered[0].prop_id;
-            if (window.f1AnalyzerPlayback) {
-                if (playbackTrigger.includes('lap-playback-interval')) return window.dash_clientside.no_update;
-                if (playbackTrigger.includes('play-lap-btn')) window.f1AnalyzerPlayback.start(miniStore, ggStore);
-                else if (playbackTrigger.includes('pause-resume-lap-btn')) window.f1AnalyzerPlayback.toggle(miniStore, ggStore);
-                return [
-                    window.dash_clientside.no_update, window.dash_clientside.no_update, window.dash_clientside.no_update,
-                    true, 0, window.dash_clientside.no_update, window.dash_clientside.no_update,
-                    window.dash_clientside.no_update
-                ];
+            if (trigger.includes('lap-playback-interval')) return noUpdate;
+
+            if (trigger.includes('exit-lap-replay-btn')) {
+                playback.stop();
+                return [noUpdate, noUpdate, noUpdate, true, 0, 'Pause', 'Lap Time: 0.00s / 0.00s',
+                    {t: 0, total: 0, lastUpdate: 0}, false, true, true, false, false];
             }
-            
-            const trigger = window.dash_clientside.callback_context.triggered[0].prop_id;
-            const now = performance.now();
-            const pObj = (window.Plotly || (typeof Plotly !== 'undefined' ? Plotly : null));
-            if (!pObj) return window.dash_clientside.no_update;
-
-            const binarySearch = function(arr, val) {
-                let low = 0, high = arr.length - 1;
-                while (low <= high) {
-                    const mid = (low + high) >>> 1;
-                    if (arr[mid] < val) low = mid + 1;
-                    else if (arr[mid] > val) high = mid - 1;
-                    else return mid;
-                }
-                return low;
-            };
-
-            const interpXY = function(series, tSec) {
-                const t = series.t || [], x = series.x || [], y = series.y || [];
-                if (!t.length || t.length !== x.length || t.length !== y.length) return null;
-                if (tSec <= t[0]) return [x[0], y[0]];
-                const lastI = t.length - 1;
-                if (tSec >= t[lastI]) return [x[lastI], y[lastI]];
-                
-                const idx = binarySearch(t, tSec);
-                const t0 = t[idx - 1], t1 = t[idx];
-                const ratio = (tSec - t0) / Math.max(1e-6, (t1 - t0));
-                return [x[idx - 1] + ratio * (x[idx] - x[idx - 1]), y[idx - 1] + ratio * (y[idx] - y[idx - 1])];
-            };
-
-            const interpTrack = function(progress) {
-                const track = miniStore.track || {};
-                const values = track.progress || [], xs = track.x || [], ys = track.y || [];
-                if (values.length < 2 || values.length !== xs.length || values.length !== ys.length) return null;
-                const target = Math.max(values[0], Math.min(values[values.length - 1], progress));
-                const idx = binarySearch(values, target);
-                if (idx <= 0) return [xs[0], ys[0]];
-                if (idx >= values.length) return [xs[xs.length - 1], ys[ys.length - 1]];
-                const ratio = (target - values[idx - 1]) / Math.max(1e-9, values[idx] - values[idx - 1]);
-                return [xs[idx - 1] + ratio * (xs[idx] - xs[idx - 1]), ys[idx - 1] + ratio * (ys[idx] - ys[idx - 1])];
-            };
-
-            const interpMetric = function(series, t, metric) {
-                const ts = series.t || [], values = series[metric] || [];
-                if (!ts.length || ts.length !== values.length) return 0;
-                if (t <= ts[0]) return values[0];
-                if (t >= ts[ts.length - 1]) return values[values.length - 1];
-                const idx = binarySearch(ts, t);
-                const t0 = ts[idx - 1], t1 = ts[idx];
-                const ratio = (t - t0) / Math.max(1e-6, (t1 - t0));
-                return values[idx - 1] + ratio * (values[idx] - values[idx - 1]);
-            };
-
-            const d1Lap = miniStore.d1.lap_s || (miniStore.d1.t?.length ? miniStore.d1.t[miniStore.d1.t.length - 1] : 0);
-            const d2Lap = miniStore.d2.lap_s || (miniStore.d2.t?.length ? miniStore.d2.t[miniStore.d2.t.length - 1] : 0);
-            const maxLap = Math.max(d1Lap, d2Lap);
-
-            let tSec = (playbackStore && playbackStore.t) || 0;
-            let lastUpdate = (playbackStore && playbackStore.lastUpdate) || 0;
-            let newIntervalDisabled = intervalDisabled;
-            let btnText = 'Pause';
-
             if (trigger.includes('play-lap-btn')) {
-                tSec = 0; lastUpdate = now; newIntervalDisabled = false; btnText = 'Pause';
-            } else if (trigger.includes('pause-resume-lap-btn')) {
-                if (intervalDisabled) { lastUpdate = now; newIntervalDisabled = false; btnText = 'Pause'; }
-                else { newIntervalDisabled = true; btnText = 'Resume'; }
-            } else if (trigger.includes('lap-playback-interval')) {
-                if (intervalDisabled) return window.dash_clientside.no_update;
-                tSec += (now - lastUpdate) / 1000.0;
-                lastUpdate = now;
+                const started = playback.start(miniStore, ggStore);
+                if (!started) return [noUpdate, noUpdate, noUpdate, true, 0, 'Pause', noUpdate,
+                    noUpdate, false, true, true, false, false];
+                return [noUpdate, noUpdate, noUpdate, true, 0, 'Pause', noUpdate,
+                    noUpdate, true, false, false, true, true];
             }
-
-            if (tSec >= maxLap) { tSec = maxLap; newIntervalDisabled = true; btnText = 'Pause'; }
-
-            // Update Live Dashboard on every replay frame.
-            const deltaRef = (miniStore.delta && miniStore.delta.reference === 'd1') ? miniStore.d1 : miniStore.d2;
-            const playbackProgress = tSec >= deltaRef.lap_s
-                ? 1
-                : interpMetric(deltaRef, Math.min(tSec, deltaRef.lap_s || tSec), 'dist');
-            window.dash_clientside.clientside.updateLiveDashboard(tSec, miniStore, false, playbackProgress);
-
-            // 1. Update Mini Map
-            const p1 = interpTrack(interpMetric(miniStore.d1, tSec, 'dist')) || interpXY(miniStore.d1, tSec);
-            const p2 = interpTrack(interpMetric(miniStore.d2, tSec, 'dist')) || interpXY(miniStore.d2, tSec);
-            let miniDiv = document.getElementById('mini-track-map');
-            if (miniDiv && p1 && p2) {
-                if (!miniDiv.data) miniDiv = miniDiv.querySelector('.js-plotly-plot') || miniDiv;
-                if (miniDiv.data) {
-                    pObj.restyle(miniDiv, {
-                        'x': [[p1[0]], [p2[0]]], 'y': [[p1[1]], [p2[1]]],
-                        'hovertemplate': [`<b>${miniStore.d1.name}</b><br>t=${tSec.toFixed(2)}s<extra></extra>`, `<b>${miniStore.d2.name}</b><br>t=${tSec.toFixed(2)}s<extra></extra>`]
-                    }, [1, 2]);
-                }
+            if (trigger.includes('pause-resume-lap-btn')) {
+                playback.toggle(miniStore, ggStore);
+                return [noUpdate, noUpdate, noUpdate, true, 0,
+                    playback.isRunning() ? 'Pause' : 'Resume', noUpdate, noUpdate,
+                    true, false, false, true, true];
             }
-
-            // 2. Update GG Diagram
-            const getGGState = (key) => {
-                const d = ggStore[key]; if (!d || !d.t) return null;
-                const t = d.t, lat = d.lat, lng = d.long;
-                if (tSec <= t[0]) return { curLat: lat[0], curLng: lng[0], trailLat: [lat[0]], trailLng: [lng[0]], name: d.driver };
-                const idx = Math.min(t.length - 1, binarySearch(t, tSec));
-                const curLat = interpMetric(d, tSec, 'lat');
-                const curLng = interpMetric(d, tSec, 'long');
-                const trailWindow = 0.8; let start = idx;
-                while (start > 0 && (tSec - t[start]) < trailWindow) start--;
-                return {
-                    curLat: curLat,
-                    curLng: curLng,
-                    trailLat: lat.slice(start, idx + 1).concat([curLat]),
-                    trailLng: lng.slice(start, idx + 1).concat([curLng]),
-                    name: d.driver
-                };
-            };
-            const s1 = ggStore ? getGGState('d1') : null;
-            const s2 = ggStore ? getGGState('d2') : null;
-            let ggDiv = document.getElementById('gg-diagram');
-            if (ggDiv && (s1 || s2)) {
-                if (!ggDiv.data) ggDiv = ggDiv.querySelector('.js-plotly-plot') || ggDiv;
-                if (ggDiv.data) {
-                    const ux = [], uy = [], uh = [], idxs = [7, 8, 9, 10, 11, 12];
-                    idxs.forEach(i => {
-                        const s = (i <= 9) ? s1 : s2;
-                        if (!s) { ux.push([null]); uy.push([null]); uh.push(null); }
-                        else {
-                            const p = (i - 7) % 3;
-                            if (p === 0) { ux.push([0, s.curLat]); uy.push([0, s.curLng]); uh.push(null); }
-                            else if (p === 1) { ux.push(s.trailLat); uy.push(s.trailLng); uh.push(null); }
-                            else { ux.push([s.curLat]); uy.push([s.curLng]); uh.push(`<b>${s.name}</b><br>${s.curLat.toFixed(2)}G, ${s.curLng.toFixed(2)}G<extra></extra>`); }
-                        }
-                    });
-                    pObj.restyle(ggDiv, { 'x': ux, 'y': uy, 'hovertemplate': uh }, idxs);
-                }
-            }
-
-            // 3. Update Speed Graph Cursor
-            let speedDiv = document.getElementById('speed-graph');
-            if (speedDiv) {
-                if (!speedDiv.layout) speedDiv = speedDiv.querySelector('.js-plotly-plot') || speedDiv;
-                if (speedDiv.layout) {
-                    const ref = deltaRef, distArr = ref.dist || [], tArr = ref.t || [];
-                    let cDist = 0;
-                    if (tSec <= tArr[0]) cDist = distArr[0];
-                    else if (tSec >= tArr[tArr.length - 1]) cDist = distArr[distArr.length - 1];
-                    else {
-                        const i = binarySearch(tArr, tSec);
-                        const ratio = (tSec - tArr[i - 1]) / Math.max(1e-6, (tArr[i] - tArr[i - 1]));
-                        cDist = distArr[i - 1] + ratio * (distArr[i] - distArr[i - 1]);
-                    }
-                    // Playback stores normalized progress; the chart uses the
-                    // reference lap's derived-distance axis.
-                    const cDistMeters = cDist * (ref.dist_max || 1);
-                    const shapes = (speedDiv.layout.shapes || []).map(s => (s.name === 'playback-cursor' ? { ...s, x0: cDistMeters, x1: cDistMeters } : s));
-                    if (!shapes.some(s => s.name === 'playback-cursor')) {
-                        shapes.push({ type: 'line', name: 'playback-cursor', xref: 'x', yref: 'paper', x0: cDistMeters, x1: cDistMeters, y0: 0, y1: 1, line: { color: '#bbbbbb', width: 1.5, dash: 'dot' } });
-                    }
-                    pObj.relayout(speedDiv, { 'shapes': shapes });
-                }
-            }
-
-            if (newIntervalDisabled && !trigger.includes('pause-resume-lap-btn') && tSec >= maxLap) {
-                 const dash = document.getElementById('live-telemetry-dashboard');
-                 if (dash) dash.style.display = 'none';
-            }
-
-            return [
-                window.dash_clientside.no_update, window.dash_clientside.no_update, window.dash_clientside.no_update,
-                newIntervalDisabled, trigger.includes('play-lap-btn') ? 0 : nIntervals,
-                btnText, `Lap Time: ${tSec.toFixed(2)}s / ${maxLap.toFixed(2)}s`,
-                {'t': tSec, 'total': maxLap, 'lastUpdate': lastUpdate}
-            ];
+            return [noUpdate, noUpdate, noUpdate, true, 0, noUpdate, noUpdate, noUpdate,
+                playback.isReplayMode(), !playback.isReplayMode(), !playback.isReplayMode(),
+                playback.isReplayMode(), playback.isReplayMode()];
         },
 
         updateLiveDashboard: function(tSec, miniStore, hoverMode, deltaProgress) {
@@ -974,8 +883,9 @@ window.dash_clientside = Object.assign({}, window.dash_clientside, {
                 if (gearEl) gearEl.innerText = Math.round(interpMetric(data, t, 'gear'));
             };
 
-            updateDriver('d1', miniStore.d1, tSec);
-            updateDriver('d2', miniStore.d2, tSec);
+            const driverTimes = Array.isArray(tSec) ? tSec : [tSec, tSec];
+            updateDriver('d1', miniStore.d1, driverTimes[0]);
+            updateDriver('d2', miniStore.d2, driverTimes[1]);
 
             // Delta uses a 0..1 lap-progress scale so its lookup remains correct
             // regardless of which provider returned the normalized trace.
