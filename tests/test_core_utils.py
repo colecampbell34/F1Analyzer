@@ -566,6 +566,10 @@ class TestNormalizedDashboardWorkflows(unittest.TestCase):
         self.assertIn("Do not fill gaps from memory", prompt)
         self.assertIn("explain performance", prompt)
         self.assertIn("shrinking gap means the primary driver gained time", prompt)
+        self.assertIn("before the detailed telemetry explanation", prompt)
+        self.assertIn("Present all detailed phases in lap-progression order", prompt)
+        self.assertIn("do not claim the tyre difference caused a time gain", prompt)
+        self.assertIn("Progress-window gains are estimates from sampled traces", prompt)
 
     def test_ai_context_includes_telemetry_gain_windows_for_corner_analysis(self):
         progress = np.linspace(0.0, 1.0, 201)
