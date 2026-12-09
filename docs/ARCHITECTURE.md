@@ -28,7 +28,7 @@ read Flask or Dash request state.
 
 - Session and driver selection loads schedule metadata and a small driver/result
   summary.
-- Strategy and Race & Pace request laps, stints, pits, weather, and the race
+- Strategy and Race Story request laps, stints, pits, weather, and the race
   context needed by those views.
 - Car and location samples are requested only for selected laps. A car-only
   trace supports speed and pedal views; map, replay, and estimated-G views

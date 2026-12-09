@@ -720,7 +720,7 @@ def _register_core_callbacks(app):
             'tab-telemetry': 'telemetry',
             'tab-trackmap': 'track map',
             'tab-strategy': 'strategy',
-            'tab-racepace': 'race and pace',
+            'tab-racepace': 'race story',
         }.get(active_tab, 'analysis')
         return (
             f"{tab_label.title()} view for {params['year']} {params['race']} "
@@ -729,9 +729,10 @@ def _register_core_callbacks(app):
 
     @app.callback(
         Output('active-tab-preload-store', 'data'),
-        [Input('dashboard-params-store', 'data'), Input('main-tabs', 'value')]
+        [Input('dashboard-params-store', 'data'), Input('main-tabs', 'value'),
+         Input('preload-status-interval', 'n_intervals')]
     )
-    def preload_active_tab(params, active_tab):
+    def preload_active_tab(params, active_tab, _n):
         if not params:
             return {'status': 'idle'}
         from data import ensure_preload_for_tab

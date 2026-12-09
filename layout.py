@@ -12,7 +12,7 @@ TAB_HEIGHTS = {
     'telemetry':    'calc(100dvh - 315px)',
     'strategy_top': 'calc((100dvh - 215px) / 2)',
     'strategy_bot': 'calc((100dvh - 215px) / 2)',
-    # Race & Pace has a summary row above both charts; reserve that height so
+    # Race Story has a summary row above both charts; reserve that height so
     # the two plots fit within the fixed-height desktop workspace.
     'race_top':     'calc((100dvh - 300px) / 2)',
     'race_bot':     'calc((100dvh - 300px) / 2)',
@@ -546,8 +546,8 @@ content = html.Main([
         ], style=TAB_STYLE, selected_style=TAB_SELECTED_STYLE),
 
         dcc.Tab(id='tab-racepace-control', label=_tab_label(
-            'Race story',
-            "Race & Pace combines the selected drivers' race gap and position with field-wide representative pace. Pit decisions are summarized as context rather than a standalone stop-time chart.",
+            'Race Story',
+            "Race Story combines the selected drivers' race gap and position with field-wide representative pace. Pit decisions are summarized as context rather than a standalone stop-time chart.",
             'intermediate'
         ), value='tab-racepace', children=[
             html.Div([

@@ -169,7 +169,7 @@ def test_url_restore_numbered_laps_replay_and_views(viewport, mobile):
                 map_plot.wait_for(timeout=180_000)
 
             page.locator("#main-tabs").click()
-            page.get_by_role("option", name="Race & pace", exact=True).click()
+            page.get_by_role("option", name="Race Story", exact=True).click()
             page.locator("#race-gaps-graph .js-plotly-plot").wait_for(timeout=180_000)
             page.wait_for_function(
                 "() => (document.querySelector('#race-gaps-graph .js-plotly-plot')?.data?.length || 0) > 0",

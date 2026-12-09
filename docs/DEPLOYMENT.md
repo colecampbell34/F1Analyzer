@@ -49,7 +49,7 @@ background preload.
 2. Load `/` and confirm the current dashboard assets load rather than HTML
    responses for CSS/JavaScript.
 3. Use Latest Race, choose drivers, and load the dashboard.
-4. Open Telemetry, Track Map, Strategy, and Race & Pace for a completed
+4. Open Telemetry, Track Map, Strategy, and Race Story for a completed
    2023+ session. Missing location, result, weather, or race-control data should
    be reported only for the affected view.
 5. Check `/api/session-summary?year=2023&race=Monaco%20Grand%20Prix&session=Race`

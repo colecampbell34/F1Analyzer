@@ -48,7 +48,7 @@ environment automatically.
 1. Visit `/`, `/health`, and `/healthz`.
 2. Select a completed 2023+ session and two drivers, then load the dashboard.
 3. Exercise Telemetry and Track Map with a lap that has position samples.
-4. Exercise Strategy and Race & Pace, then confirm missing optional feeds are
+4. Exercise Strategy and Race Story, then confirm missing optional feeds are
    shown as view-specific limitations.
 5. Load the same session again and confirm the process-local cache reduces
    repeat API requests.

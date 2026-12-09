@@ -17,7 +17,7 @@ ANALYSIS_VIEW_OPTIONS = (
     {'label': 'Track map', 'value': 'tab-trackmap'},
     {'label': 'Telemetry', 'value': 'tab-telemetry'},
     {'label': 'Strategy', 'value': 'tab-strategy'},
-    {'label': 'Race & pace', 'value': 'tab-racepace'},
+    {'label': 'Race Story', 'value': 'tab-racepace'},
 )
 VALID_LAP_MODES = {'fastest', 'specific'}
 VALID_TRACKMAP_MODES = {'dominance', 'braking', 'speed'}

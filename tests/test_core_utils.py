@@ -180,6 +180,32 @@ class TestUrlAndRuntimeContracts(unittest.TestCase):
         )
         preload.assert_called_once_with(2023, "Monaco Grand Prix", "Race")
 
+    def test_ready_track_map_preload_starts_race_story_warmup(self):
+        params = {
+            "year": 2023, "race": "Monaco Grand Prix", "session_type": "Race",
+        }
+        with patch.object(data, "background_preload_enabled", return_value=True), \
+             patch.object(data, "get_preload_status", side_effect=[
+                 {"status": "ready"}, {"status": "idle"}, {"status": "queued"},
+             ]), \
+             patch.object(data, "preload_session") as preload:
+            status = data.ensure_preload_for_tab(params, "tab-trackmap")
+
+        preload.assert_called_once_with(
+            2023, "Monaco Grand Prix", "Race",
+            laps=True, weather=True, strategy=True, race_context=True,
+        )
+        self.assertEqual(status["status"], "queued")
+        callback = app.dash_app.callback_map["active-tab-preload-store.data"]
+        self.assertIn(
+            "preload-status-interval",
+            {item["id"] for item in callback["inputs"]},
+        )
+
+    def test_race_story_is_the_visible_analysis_view_label(self):
+        option = next(item for item in callbacks_shared.ANALYSIS_VIEW_OPTIONS if item["value"] == "tab-racepace")
+        self.assertEqual(option["label"], "Race Story")
+
     def test_session_summary_api_returns_canonical_fields_and_sanitizes_errors(self):
         bundle = _bundle()
         with patch.object(data, "load_session_summary", return_value=bundle):

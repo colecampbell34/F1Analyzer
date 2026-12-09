@@ -1,4 +1,4 @@
-"""Visualization tab callbacks: Track Map, Strategy, and Race & Pace."""
+"""Visualization tab callbacks: Track Map, Strategy, and Race Story."""
 import dash
 import logging
 from dash import dcc, html
@@ -74,7 +74,7 @@ def _render_stint_overview(stints_by_driver, total_laps=None):
 
 
 def _render_race_context(session, driver1, driver2, color1, color2):
-    """Return one compact grid-to-finish reference for the Race & Pace tab."""
+    """Return one compact grid-to-finish reference for the Race Story tab."""
     cards = []
     results = getattr(session, 'results', None)
     colors = {driver1: color1, driver2: color2}
@@ -155,7 +155,7 @@ def _render_strategy_impact(impacts_by_driver):
 
 
 def register_tab_callbacks(app):
-    """Register callbacks for Track Map, Strategy, and Race & Pace tabs."""
+    """Register callbacks for Track Map, Strategy, and Race Story tabs."""
 
     @app.callback(
         Output('trackmap-lap-summary', 'children'),
@@ -368,7 +368,7 @@ def register_tab_callbacks(app):
                 elif is_practice(session_type):
                     fig_strat = _not_applicable_figure(
                         "Strategy view available for Race & Sprint sessions.\n"
-                        "For practice, check Race & Pace for field context.")
+                        "For practice, check Race Story for field context.")
                     fig_deg = _not_applicable_figure("Tyre degradation not applicable for practice sessions")
                     stint_overview = html.Div('Stint plan is available for Race and Sprint sessions.', className='stint-overview-empty')
                 else:
@@ -390,7 +390,7 @@ def register_tab_callbacks(app):
                 err = _error_figure(_friendly_error(e))
                 return html.Div('Stint overview unavailable.', className='stint-overview-empty'), err, err, None
 
-    # Race & Pace intentionally combines selected-driver race context with the
+    # Race Story intentionally combines selected-driver race context with the
     # field-wide pace distribution. Pit-stop timestamps alone rarely explain
     # anything, so the compact strategy-call summary replaces that large chart.
     @app.callback(
@@ -437,7 +437,7 @@ def register_tab_callbacks(app):
                 from graph_shared import _error_figure
                 from ui_utils import _friendly_error
 
-                logging.error(f"Race & Pace Error: {e}")
+                logging.error(f"Race Story Error: {e}")
                 err = _error_figure(_friendly_error(e))
                 unavailable = html.Div('Race context unavailable.', className='race-impact-panel')
                 return unavailable, unavailable, err, err, None

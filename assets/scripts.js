@@ -648,7 +648,7 @@
         'tab-telemetry': 'Preparing telemetry',
         'tab-trackmap': 'Preparing track map',
         'tab-strategy': 'Preparing strategy analysis',
-        'tab-racepace': 'Preparing race and pace'
+        'tab-racepace': 'Preparing race story'
     };
     const activePlotForTab = function(tab) {
         return {
