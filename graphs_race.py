@@ -182,8 +182,14 @@ def _build_strategy_fig(session, driver1, driver2, lbl1, lbl2, c1, c2):
                 for lap in laps.itertuples():
                     if ((rain["timestamp"] >= lap.date_start) & (rain["timestamp"] <= lap.lap_end_time)).any():
                         rain_laps.append(int(lap.lap_number))
-                for lap_number in sorted(set(rain_laps)):
-                    fig.add_vrect(x0=lap_number - 0.5, x1=lap_number + 0.5, fillcolor="blue", opacity=0.18, layer="below", line_width=0, row="all", col="all")
+                if rain_laps:
+                    for lap_number in sorted(set(rain_laps)):
+                        fig.add_vrect(x0=lap_number - 0.5, x1=lap_number + 0.5, fillcolor="blue", opacity=0.18, layer="below", line_width=0, row="all", col="all")
+                    fig.add_trace(go.Scatter(
+                        x=[None], y=[None], mode="markers", name="Rain",
+                        marker=dict(color="blue", symbol="square", size=9),
+                        hoverinfo="skip", showlegend=True,
+                    ), row=1, col=1)
 
     if not has_status:
         messages_state = session.quality.get("endpoints", {}).get("race_control", {}).get("state")
